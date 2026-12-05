@@ -510,11 +510,18 @@ function itemForm(id) {
   modal(
     id ? "Editar item" : "Adicionar item",
     field("Item", "name", "text", item.name, "required") +
+      (initialItems.some(
+        ([name, , unit]) => name === item.name && unit === item.unit,
+      )
+        ? '<label><input name="autoQty" type="checkbox" ' +
+          (item.manual ? "" : "checked") +
+          "> Calcular pelo cardápio dos próximos sete dias</label>"
+        : "") +
       field(
         "Necessário na semana",
         "qty",
         "number",
-        item.qty,
+        suggestedQuantity(state, item, localDate()),
         'min="0" step="any" required',
       ) +
       field(
@@ -528,6 +535,7 @@ function itemForm(id) {
     (f) => {
       Object.assign(item, {
         name: f.get("name").trim(),
+        manual: !f.has("autoQty"),
         qty: Number(f.get("qty")),
         have: Number(f.get("have")),
         unit: f.get("unit"),
@@ -535,6 +543,14 @@ function itemForm(id) {
       if (!id) state.items.push(item);
     },
   );
+  const auto = form.elements.autoQty;
+  if (auto) {
+    const sync = () => {
+      form.elements.qty.readOnly = auto.checked;
+    };
+    auto.onchange = sync;
+    sync();
+  }
 }
 function shopping() {
   return (
@@ -552,7 +568,14 @@ function shopping() {
           '">' +
           esc(it.name) +
           "</span><b>" +
-          esc(Math.max(0, it.qty - (it.have || 0)) + " " + it.unit) +
+          esc(
+            Math.max(
+              0,
+              suggestedQuantity(state, it, localDate()) - (it.have || 0),
+            ) +
+              " " +
+              it.unit,
+          ) +
           "</b>" +
           (editing
             ? button("Editar", "item", it.id) +

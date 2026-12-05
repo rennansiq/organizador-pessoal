@@ -40,6 +40,32 @@ const recipes = {
     parts: ["Cenoura"],
   },
 };
+const ingredients = {
+  "Banana com aveia": { Banana: 1, Aveia: 30 },
+  "Arroz, feijão e legumes": {
+    Arroz: 55,
+    Feijão: 40,
+    Cenoura: 0.5,
+    Cebola: 0.15,
+  },
+  "Frango com arroz": { Frango: 150, Arroz: 55, Cebola: 0.15 },
+  "Macarrão ao molho": { Macarrão: 80, Tomate: 2, Cebola: 0.25 },
+  "Omelete com legumes": { Ovos: 2, Cenoura: 0.5, Cebola: 0.15 },
+};
+function suggestedQuantity(state, item, start) {
+  const standard = initialItems.find(
+    ([name, , unit]) => name === item.name && unit === item.unit,
+  );
+  if (!standard || item.manual) return item.qty;
+  let total = 0;
+  for (let day = 0; day < 7; day++) {
+    for (let slot = 0; slot < 3; slot++) {
+      const meal = mealAt(state, shift(start, day), slot);
+      total += ingredients[meal.name][item.name] || 0;
+    }
+  }
+  return Math.ceil(total);
+}
 const prepSteps = {
   Arroz: "Refogue o arroz e cozinhe com água até ficar macio.",
   Feijão: "Cozinhe o feijão até amaciar e tempere a gosto.",
@@ -129,6 +155,7 @@ function initial() {
 }
 if (typeof module !== "undefined")
   module.exports = {
+    suggestedQuantity,
     initial,
     occurs,
     taskTime,

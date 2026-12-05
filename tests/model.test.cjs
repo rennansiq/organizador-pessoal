@@ -43,3 +43,16 @@ test("sugestões descontam porções e refeições prontas", () => {
   s.ready[date + "-1"] = {};
   assert.equal(Object.fromEntries(deficits(s, date)).Feijão, undefined);
 });
+
+test("compras acompanham o cardápio e respeitam ajuste manual", () => {
+  const { suggestedQuantity } = require("../app/src/main/assets/model.js");
+  const state = initial(),
+    banana = state.items.find((i) => i.name === "Banana");
+  assert.equal(suggestedQuantity(state, banana, "2026-12-07"), 7);
+  state.menu["1-0"] = { name: "Omelete com legumes", time: "08:00" };
+  assert.equal(suggestedQuantity(state, banana, "2026-12-07"), 6);
+  assert.equal(
+    suggestedQuantity(state, { ...banana, manual: true, qty: 4 }, "2026-12-07"),
+    4,
+  );
+});
