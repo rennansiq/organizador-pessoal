@@ -1,1 +1,177 @@
-*{box-sizing:border-box}body{margin:0;background:#101310;color:#f1f5ef;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}main{max-width:640px;margin:auto;padding:24px 18px 50px}header,.row,.tabs,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{margin-bottom:18px}h1{font-size:2rem;margin:0;letter-spacing:-.045em}h2{font-size:1.25rem;margin:24px 0 10px}h3,p{margin:6px 0}.card,article{background:#1b201c;border:1px solid #364038;border-radius:16px;padding:15px;margin:10px 0}.hero{border-left:4px solid #b7ff41}.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.grid button{text-align:left;min-height:58px}.row{justify-content:space-between}.row>span{flex:1;min-width:100px;overflow-wrap:anywhere}button,input,select{font:inherit}button{border:1px solid #465148;background:#242c26;color:inherit;border-radius:12px;padding:9px 13px;min-height:44px;cursor:pointer}.primary,.active{background:#b7ff41;color:#112000;font-weight:700}.muted,small{color:#b1beb4}.accent,time{color:#72e6dc}.alert{border-color:#eeb452;color:#ffd589}.tabs{margin:12px 0}.week{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}.week button{font-size:.77rem;padding:7px 1px}label{display:block;margin:10px 0}input,select{max-width:100%;padding:9px;border:1px solid #59625b;border-radius:8px;background:#161b17;color:inherit}label>input:not([type=checkbox]),label>select{width:100%;display:block}input[type=checkbox]{width:19px;height:19px;vertical-align:middle;accent-color:#b7ff41}dialog{background:#1b201c;color:inherit;border:1px solid #647063;border-radius:18px;width:min(94%,490px);max-height:88vh}dialog::backdrop{background:#000b}progress{width:100%;accent-color:#b7ff41}.pie{width:160px;height:160px;border-radius:50%;margin:16px auto}.done{text-decoration:line-through;opacity:.65}.danger{color:#ffa6c8}.actions{margin-top:15px}.panel{padding:8px 0;border-bottom:1px solid #384239}.empty{color:#b1beb4;padding:8px 0}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #101310;
+  color: #f1f5ef;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  color-scheme: dark;
+}
+main {
+  max-width: 640px;
+  margin: auto;
+  padding: 24px 18px 50px;
+}
+header,
+.row,
+.tabs,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+header {
+  margin-bottom: 18px;
+}
+h1 {
+  font-size: 2rem;
+  margin: 0;
+  letter-spacing: -0.045em;
+}
+h2 {
+  font-size: 1.25rem;
+  margin: 24px 0 10px;
+}
+h3,
+p {
+  margin: 6px 0;
+}
+.card,
+article {
+  background: #1b201c;
+  border: 1px solid #364038;
+  border-radius: 16px;
+  padding: 15px;
+  margin: 10px 0;
+}
+.hero {
+  border-left: 4px solid #b7ff41;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.grid button {
+  text-align: left;
+  min-height: 58px;
+}
+.row {
+  justify-content: space-between;
+}
+.row > span {
+  flex: 1;
+  min-width: 100px;
+  overflow-wrap: anywhere;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button {
+  border: 1px solid #465148;
+  background: #242c26;
+  color: inherit;
+  border-radius: 12px;
+  padding: 9px 13px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.primary,
+.active {
+  background: #b7ff41;
+  color: #112000;
+  font-weight: 700;
+}
+.muted,
+small {
+  color: #b1beb4;
+}
+.accent,
+time {
+  color: #72e6dc;
+}
+.alert {
+  border-color: #eeb452;
+  color: #ffd589;
+}
+.tabs {
+  margin: 12px 0;
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+.week button {
+  font-size: 0.77rem;
+  padding: 7px 1px;
+}
+label {
+  display: block;
+  margin: 10px 0;
+}
+input,
+select {
+  max-width: 100%;
+  padding: 9px;
+  border: 1px solid #59625b;
+  border-radius: 8px;
+  background: #161b17;
+  color: inherit;
+}
+label > input:not([type="checkbox"]),
+label > select {
+  width: 100%;
+  display: block;
+}
+input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  vertical-align: middle;
+  accent-color: #b7ff41;
+}
+dialog {
+  background: #1b201c;
+  color: inherit;
+  border: 1px solid #647063;
+  border-radius: 18px;
+  width: min(94%, 490px);
+  max-height: 88vh;
+}
+dialog::backdrop {
+  background: #000b;
+}
+progress {
+  width: 100%;
+  accent-color: #b7ff41;
+}
+.pie {
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  margin: 16px auto;
+}
+.done {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+.danger {
+  color: #ffa6c8;
+}
+.actions {
+  margin-top: 15px;
+}
+.panel {
+  padding: 8px 0;
+  border-bottom: 1px solid #384239;
+}
+.empty {
+  color: #b1beb4;
+  padding: 8px 0;
+}
