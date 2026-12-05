@@ -39,6 +39,92 @@ const options = (values, selected) =>
     )
     .join("");
 const lookup = (arr, id) => arr.find((x) => x.id === id);
+const glyphs = {
+  next: '<path d="m9 5 7 7-7 7"/>',
+  back: '<path d="m15 4-8 8 8 8"/>',
+  Semana:
+    '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v5m10-5v5M3 11h18"/>',
+  Casa: '<path d="m2 11 10-8 10 8M5 9v12h5v-6h4v6h5V9"/>',
+  Trabalho:
+    '<rect x="4" y="5" width="16" height="12" rx="1.5"/><path d="M2 18h20l1 2H1z"/>',
+  Faculdade: '<path d="m1 9 11-6 11 6-11 6zM5 12v5q7 6 14 0v-5m3-2v7"/>',
+  "Cuidado pessoal":
+    '<path d="M12 21C7 17 2 13 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 5-5 9-10 13z"/>',
+  Mercado:
+    '<path d="M2 3h3l3 13h11l3-10H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
+  Finanças:
+    '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 4 18 4 18 0V5M3 12c0 4 18 4 18 0"/>',
+  "Tarefas diárias":
+    '<rect x="2" y="2" width="20" height="20" rx="4"/><path d="m6 12 4 4 8-9"/>',
+  Tarefas: '<circle cx="12" cy="12" r="10"/><path d="m7 12 3 3 7-7"/>',
+  Perfil: '<circle cx="12" cy="7" r="4"/><path d="M3 22c0-9 18-9 18 0z"/>',
+  Avisos:
+    '<path d="M3 18h18c-3-3-3-6-3-9a6 6 0 0 0-12 0c0 3 0 6-3 9zm6 3q3 3 6 0"/>',
+  name: '<path d="m3 16 12-12a3 3 0 0 1 5 5L8 21l-6 1zM14 5l5 5"/>',
+  cat: '<path d="m2 8 10-6 10 6-10 6zM2 13l10 6 10-6M2 18l10 5 10-5"/>',
+  repeat:
+    '<path d="M3 11a9 9 0 0 1 15-6l3 3m0-6v6h-6M21 13a9 9 0 0 1-15 6l-3-3m0 6v-6h6"/>',
+  time: '<circle cx="12" cy="12" r="10"/><path d="M12 5v7l5 3"/>',
+};
+function icon(name) {
+  return (
+    '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+    glyphs[name] +
+    "</svg>"
+  );
+}
+function tile(name) {
+  return (
+    '<button class="tile" data-act="go" data-arg="' +
+    name +
+    '">' +
+    icon(name) +
+    "<span>" +
+    name +
+    "</span>" +
+    icon("next") +
+    "</button>"
+  );
+}
+function home() {
+  return (
+    '<button class="today" data-act="go" data-arg="Hoje"><span class="todayTitle">' +
+    icon("Semana") +
+    "Hoje" +
+    icon("next") +
+    "</span>" +
+    agenda(localDate(), "", false, true) +
+    '</button><section class="tiles shortcuts">' +
+    ["Tarefas diárias", "Semana"].map(tile).join("") +
+    '</section><section class="tiles categories">' +
+    [...cats, "Finanças"].map(tile).join("") +
+    "</section>"
+  );
+}
+function navigation() {
+  return (
+    '<nav class="dock" aria-label="Navegação principal">' +
+    [
+      ["Início", "Casa", "Início"],
+      ["Tarefas", "Tarefas", "Tarefas"],
+      ["Agenda", "Semana", "Semana"],
+      ["Perfil", "Perfil", "Perfil"],
+    ]
+      .map(
+        ([label, glyph, target]) =>
+          '<button data-act="go" data-arg="' +
+          target +
+          '" ' +
+          (page === target ? 'aria-current="page"' : "") +
+          ">" +
+          icon(glyph) +
+          label +
+          "</button>",
+      )
+      .join("") +
+    "</nav>"
+  );
+}
 function save() {
   const data = JSON.stringify(state);
   try {
@@ -68,6 +154,7 @@ window.appBack = () => {
   return true;
 };
 function modal(title, html, submit) {
+  dialog.classList.remove("taskEditor");
   form.innerHTML =
     "<h2>" +
     esc(title) +
@@ -98,10 +185,16 @@ function taskForm(id) {
   };
   modal(
     id ? "Editar tarefa" : "Nova tarefa",
-    field("Tarefa", "name", "text", t.name, 'required maxlength="120"') +
+    field(
+      "Nome da tarefa",
+      "name",
+      "text",
+      t.name,
+      'required maxlength="120"',
+    ) +
       '<label>Categoria<select name="cat">' +
       options(cats, t.cat) +
-      '</select></label><label>Quando<select name="repeat">' +
+      '</select></label><label>Repetir<select name="repeat">' +
       [
         ["once", "Data específica"],
         ["daily", "Todos os dias"],
@@ -118,10 +211,10 @@ function taskForm(id) {
       '<label id="adjust"><input type="checkbox" name="adjust" ' +
       (Object.keys(t.times).length ? "checked" : "") +
       '> Ajustar horário por dia</label><div id="dayRows">' +
-      days
+      [1, 2, 3, 4, 5, 6, 0]
         .map(
-          (d, i) =>
-            `<div class="panel"><label><input type="checkbox" name="day" value="${i}" ${t.days.includes(i) ? "checked" : ""}> ${d}</label><input aria-label="Horário de ${d}" name="t${i}" type="time" value="${esc(t.times[i] || "")}"></div>`,
+          (i) =>
+            `<div class="panel"><label><input type="checkbox" name="day" value="${i}" ${t.days.includes(i) ? "checked" : ""}> ${days[i]}</label><input aria-label="Horário de ${days[i]}" name="t${i}" type="time" value="${esc(t.times[i] || "")}"></div>`,
         )
         .join("") +
       "</div>",
@@ -135,7 +228,8 @@ function taskForm(id) {
       const times = {};
       if (repeat !== "once" && f.has("adjust"))
         days.forEach((_, i) => {
-          if (f.get("t" + i)) times[i] = f.get("t" + i);
+          if (f.get("t" + i) && !form.elements["t" + i].dataset.inherited)
+            times[i] = f.get("t" + i);
         });
       Object.assign(t, {
         name: f.get("name").trim(),
@@ -149,6 +243,39 @@ function taskForm(id) {
       if (!id) state.tasks.push(t);
     },
   );
+  dialog.classList.add("taskEditor");
+  const heading = form.querySelector("h2");
+  heading.innerHTML =
+    '<button type="button" data-act="close" aria-label="Voltar">' +
+    icon("back") +
+    "</button>" +
+    heading.textContent;
+  for (const [name, glyph] of Object.entries({
+    name: "name",
+    cat: "cat",
+    repeat: "repeat",
+    date: "Semana",
+    time: "time",
+    adjust: "Semana",
+  })) {
+    form.elements[name]
+      .closest("label")
+      .insertAdjacentHTML("afterbegin", icon(glyph));
+  }
+  form.querySelector(".actions .primary").textContent = "Salvar tarefa";
+  for (const input of form.querySelectorAll("#dayRows input[type=time]")) {
+    if (!input.value) {
+      input.value = t.time;
+      input.dataset.inherited = "true";
+    }
+    input.oninput = () => {
+      delete input.dataset.inherited;
+    };
+  }
+  form.elements.time.oninput = () => {
+    for (const input of form.querySelectorAll("[data-inherited]"))
+      input.value = form.elements.time.value;
+  };
   function sync() {
     const r = form.elements.repeat.value,
       adj = form.elements.adjust.checked;
@@ -246,7 +373,7 @@ function week() {
     "</div>"
   );
 }
-function agenda(s, filter = "", daily = false) {
+function agenda(s, filter = "", daily = false, preview = false) {
   const rows = [];
   for (const t of state.tasks) {
     if (
@@ -260,6 +387,7 @@ function agenda(s, filter = "", daily = false) {
       taskTime(t, s),
       t.cat,
       `<div class="row">${button(state.checks[key] ? "✓" : "○", "check", key)}<span class="${state.checks[key] ? "done" : ""}">${esc(t.name)}<br><small>${esc(t.cat)}</small></span>${button("Editar", "task", t.id)}</div>`,
+      t.name,
     ]);
   }
   if (!daily && (!filter || filter === "Faculdade")) {
@@ -270,14 +398,35 @@ function agenda(s, filter = "", daily = false) {
             slot.a,
             "Faculdade",
             "Aula · " + esc(c.name) + " até " + esc(slot.b),
+            "Aula de " + c.name,
           ]);
     for (const e of state.events.filter((e) => e.date === s))
-      rows.push([e.time, "Faculdade", esc(e.kind + " · " + e.name)]);
+      rows.push([
+        e.time,
+        "Faculdade",
+        esc(e.kind + " · " + e.name),
+        e.kind + " · " + e.name,
+      ]);
   }
   rows.sort(
     (a, b) =>
       (daily ? a[1].localeCompare(b[1]) : 0) || a[0].localeCompare(b[0]),
   );
+  if (preview)
+    return (
+      rows
+        .slice(0, 2)
+        .map(
+          ([time, , , name]) =>
+            '<span class="todayLine">' +
+            esc(time) +
+            " · " +
+            esc(name) +
+            "</span>",
+        )
+        .join("") ||
+      '<span class="todayLine muted">Nenhuma atividade para hoje.</span>'
+    );
   let group = "";
   return (
     rows
@@ -691,20 +840,40 @@ function prep() {
 function render() {
   let body = "";
   if (page === "Início") {
+    body = home();
+  } else if (page === "Avisos") {
     body =
-      '<article class="hero"><div class="row"><h2>Hoje</h2>' +
-      button("Abrir →", "go", "Hoje") +
-      "</div>" +
-      agenda(localDate()) +
-      '</article><div class="grid">' +
-      ["Tarefas diárias", "Semana"]
-        .map((p) => button(p, "go", p, "primary"))
-        .join("") +
-      '</div><h2>Categorias</h2><div class="grid">' +
-      [...cats, "Finanças"].map((p) => button(p, "go", p)).join("") +
-      '</div><div class="actions">' +
+      upcoming(state.events, localDate())
+        .map(
+          (e) =>
+            "<article>" +
+            esc(e.kind + " · " + e.name) +
+            "<p>" +
+            esc(pretty(e.date) + " · " + e.time) +
+            "</p></article>",
+        )
+        .join("") || "<p>Nenhum trabalho ou prova nos próximos cinco dias.</p>";
+  } else if (page === "Perfil") {
+    body =
+      button("Editar nome", "profileName") +
+      "<article><h2>" +
+      esc(state.profileName || "Meu perfil") +
+      "</h2><p>Organizador pessoal · versão 1.1</p></article>";
+  } else if (page === "Tarefas") {
+    body =
       button("+ Nova tarefa", "task", "", "primary") +
-      "</div>";
+      state.tasks
+        .map(
+          (t) =>
+            '<article class="row"><span>' +
+            esc(t.name) +
+            "<br><small>" +
+            esc(t.cat) +
+            "</small></span>" +
+            button("Editar", "task", t.id) +
+            "</article>",
+        )
+        .join("");
   } else if (page === "Faculdade") body = college();
   else if (page === "Finanças") body = finance();
   else if (page === "Mercado")
@@ -738,8 +907,15 @@ function render() {
     (page === "Início" ? "" : button("‹ Voltar", "back")) +
     "<h1>" +
     esc(page) +
-    "</h1></header>" +
-    body;
+    "</h1>" +
+    (page === "Início"
+      ? '<button class="bell" data-act="go" data-arg="Avisos" aria-label="Avisos">' +
+        icon("Avisos") +
+        "</button>"
+      : "") +
+    "</header>" +
+    body +
+    navigation();
 }
 document.addEventListener("change", (e) => {
   if (e.target.name === "focusDate" && e.target.value) {
@@ -752,7 +928,23 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const a = b.dataset.arg;
   switch (b.dataset.act) {
+    case "profileName":
+      modal(
+        "Nome do perfil",
+        field(
+          "Nome",
+          "nickname",
+          "text",
+          state.profileName || "",
+          "maxlength=80",
+        ),
+        (f) => {
+          state.profileName = f.get("nickname").trim();
+        },
+      );
+      break;
     case "go":
+      if (page === a) break;
       if (a !== "Preparo da semana") date = localDate();
       go(a);
       break;

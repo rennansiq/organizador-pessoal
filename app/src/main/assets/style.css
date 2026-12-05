@@ -175,3 +175,233 @@ progress {
   color: #b1beb4;
   padding: 8px 0;
 }
+
+:root {
+  --lime: #c0fb35;
+  --line: #45494c;
+  --cyan: #20e4eb;
+  --violet: #b67afa;
+  --pink: #fa4398;
+}
+body,
+dialog.taskEditor {
+  background: #090a0b;
+  color: #fafafa;
+}
+main {
+  padding: 22px 14px 88px;
+}
+header {
+  justify-content: flex-start;
+}
+header h1 {
+  font-size: 2.1rem;
+}
+.icon {
+  width: 25px;
+  height: 25px;
+  flex: none;
+  display: inline-block;
+}
+.bell,
+.dock button,
+.taskEditor h2 button {
+  background: none;
+  border: 0;
+  padding: 8px;
+}
+.bell {
+  margin-left: auto;
+}
+.today,
+.tile {
+  background: #101113;
+  border: 1px solid #62666a;
+  border-radius: 12px;
+  color: #fafafa;
+  width: 100%;
+  text-align: left;
+  font-weight: 700;
+}
+.today {
+  border-left: 8px solid var(--lime);
+  padding: 14px 17px;
+  min-height: 132px;
+}
+.todayTitle,
+.tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.todayTitle {
+  font-size: 1.65rem;
+  margin-bottom: 12px;
+}
+.todayTitle > .icon:first-child {
+  color: var(--lime);
+  width: 32px;
+  height: 32px;
+}
+.todayTitle > .icon:last-child,
+.tile > .icon:last-child {
+  margin-left: auto;
+  width: 17px;
+}
+.todayLine {
+  display: block;
+  font-size: 1.05rem;
+  padding: 6px 0;
+}
+.todayLine + .todayLine {
+  border-top: 1px solid var(--line);
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.shortcuts {
+  margin: 14px 0;
+  padding-bottom: 17px;
+  border-bottom: 1px solid var(--line);
+}
+.tile {
+  padding: 12px 9px;
+  min-height: 63px;
+  font-size: clamp(0.89rem, 4vw, 1.1rem);
+  line-height: 1.15;
+}
+.tile > span {
+  min-width: 0;
+}
+.tile > .icon:first-child {
+  width: 29px;
+  height: 29px;
+}
+.shortcuts .tile,
+.taskEditor .primary {
+  background: var(--lime);
+  color: #101309;
+  border-color: var(--lime);
+}
+.categories .tile:nth-child(3n + 1) > .icon:first-child,
+.taskEditor label:nth-of-type(3n + 1) > .icon {
+  color: var(--cyan);
+}
+.categories .tile:nth-child(3n + 2) > .icon:first-child,
+.taskEditor label:nth-of-type(3n + 2) > .icon {
+  color: var(--violet);
+}
+.categories .tile:nth-child(3n) > .icon:first-child,
+.taskEditor label:nth-of-type(3n) > .icon {
+  color: var(--pink);
+}
+.dock {
+  position: fixed;
+  z-index: 2;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, 640px);
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: #090a0b;
+}
+.dock button {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.dock [aria-current="page"] {
+  color: var(--lime);
+}
+dialog.taskEditor {
+  width: min(100%, 640px);
+  height: 100%;
+  max-height: 100%;
+  max-width: 100%;
+  inset: 0;
+  margin: auto;
+  border: 0;
+  border-radius: 0;
+  padding: 16px;
+}
+.taskEditor form {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.taskEditor h2 {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 1.6rem;
+  margin: 0 0 12px;
+}
+.taskEditor form > label,
+.taskEditor .panel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+  padding: 7px 0;
+  font-weight: 600;
+  min-height: 46px;
+}
+.taskEditor [hidden] {
+  display: none !important;
+}
+.taskEditor form > label > input:not([type="checkbox"]),
+.taskEditor form > label > select,
+.taskEditor .panel > input {
+  margin-left: auto;
+  width: 44%;
+  min-width: 0;
+  background: #101113;
+  border-color: #535557;
+  font-size: 0.95rem;
+}
+.taskEditor .panel label {
+  margin: 0;
+}
+.taskEditor #adjust input {
+  order: 1;
+  margin-left: auto;
+  appearance: none;
+  background: #494a4c;
+  width: 42px;
+  height: 24px;
+  padding: 2px;
+  border: 0;
+  border-radius: 15px;
+}
+.taskEditor #adjust input:before {
+  content: "";
+  display: block;
+  border-radius: 100%;
+  width: 20px;
+  height: 20px;
+  background: white;
+}
+.taskEditor #adjust input:checked {
+  background: var(--lime);
+}
+.taskEditor #adjust input:checked:before {
+  transform: translateX(18px);
+}
+.taskEditor .actions {
+  margin-top: auto;
+  padding-top: 20px;
+}
+.taskEditor .actions .primary {
+  width: 100%;
+  font-size: 1.2rem;
+}
+.taskEditor .actions [data-act="close"] {
+  display: none;
+}
