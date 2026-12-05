@@ -16,8 +16,13 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: node --test tests/*.test.cjs
-      - run: gradle assembleDebug
+      - run: gradle assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: organizador-android-teste
           path: app/build/outputs/apk/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: organizador-release-para-assinatura
+          path: app/build/outputs/apk/release/*-unsigned.apk
