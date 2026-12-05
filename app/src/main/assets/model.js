@@ -13,6 +13,11 @@ const initialItems = [
   ["Aveia", 200, "g"],
 ];
 const recipes = {
+  "Ovo mexido": {
+    steps: "Bata um ovo e mexa na frigideira até firmar.",
+    parts: [],
+    fresh: "Preparar na hora",
+  },
   "Banana com aveia": {
     steps: "Corte a banana e misture com aveia.",
     fresh: "Montar na hora",
@@ -41,6 +46,7 @@ const recipes = {
   },
 };
 const ingredients = {
+  "Ovo mexido": { Ovos: 1 },
   "Banana com aveia": { Banana: 1, Aveia: 30 },
   "Arroz, feijão e legumes": {
     Arroz: 55,
@@ -52,16 +58,51 @@ const ingredients = {
   "Macarrão ao molho": { Macarrão: 80, Tomate: 2, Cebola: 0.25 },
   "Omelete com legumes": { Ovos: 2, Cenoura: 0.5, Cebola: 0.15 },
 };
+function recipeBook(state) {
+  return { ...recipes, ...state.customRecipes };
+}
+function academicEvents(state, start) {
+  const events = [...state.events];
+  for (const task of state.tasks) {
+    if (task.cat !== "Faculdade") continue;
+    const kind =
+      task.academicKind ||
+      (/\bprova\b/i.test(task.name)
+        ? "Prova"
+        : /\btrabalho\b/i.test(task.name)
+          ? "Trabalho"
+          : "Tarefa");
+    if (kind === "Tarefa") continue;
+    for (let i = 0; i <= 5; i++) {
+      const date = shift(start, i);
+      if (occurs(task, date) && !state.checks[task.id + "/" + date])
+        events.push({
+          name: task.name,
+          kind,
+          date,
+          time: taskTime(task, date),
+        });
+    }
+  }
+  return upcoming(events, start);
+}
 function suggestedQuantity(state, item, start) {
   const standard = initialItems.find(
     ([name, , unit]) => name === item.name && unit === item.unit,
   );
-  if (!standard || item.manual) return item.qty;
+  const customUsed = Object.values(state.customRecipes || {}).some(
+    (r) => r.amounts?.[item.name]?.unit === item.unit,
+  );
+  if ((!standard && !customUsed) || item.manual) return item.qty;
   let total = 0;
   for (let day = 0; day < 7; day++) {
-    for (let slot = 0; slot < 3; slot++) {
+    for (let slot = 0; slot < 4; slot++) {
       const meal = mealAt(state, shift(start, day), slot);
-      total += ingredients[meal.name][item.name] || 0;
+      const custom = state.customRecipes?.[meal.name]?.amounts?.[item.name];
+      total +=
+        custom?.unit === item.unit
+          ? custom.qty
+          : ingredients[meal.name]?.[item.name] || 0;
     }
   }
   return Math.ceil(total);
@@ -110,6 +151,7 @@ function upcoming(events, s) {
 function mealAt(state, s, i) {
   const override = state.menu[weekday(s) + "-" + i];
   if (override) return override;
+  if (i === 3) return { time: "16:00", name: "Ovo mexido" };
   return {
     time: ["07:30", "12:30", "19:30"][i],
     name:
@@ -125,9 +167,9 @@ function mealAt(state, s, i) {
 function deficits(state, s) {
   const need = {};
   for (const date of [s, shift(s, 1)])
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       if (state.ready[date + "-" + i]) continue;
-      for (const part of recipes[mealAt(state, date, i).name].parts)
+      for (const part of recipeBook(state)[mealAt(state, date, i).name].parts)
         need[part] = (need[part] || 0) + 1;
     }
   return Object.entries(need)
@@ -155,6 +197,7 @@ function initial() {
 }
 if (typeof module !== "undefined")
   module.exports = {
+    academicEvents,
     suggestedQuantity,
     initial,
     occurs,
