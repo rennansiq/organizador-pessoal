@@ -408,15 +408,16 @@ function agenda(s, filter = "", daily = false, preview = false) {
   const rows=dayActivities(s).filter(x=>!filter||x.cat===filter).map(x=>{
     const done=!!state.checks[x.key];
     const edit=x.edit ? `<button data-act="task" data-arg="${esc(x.edit)}" aria-label="Editar ${esc(x.name)}">${icon("name")}</button>`:"";
-    return [x.time,x.cat,`<div class="taskLine"><button data-act="check" data-arg="${esc(x.key)}" aria-label="Concluir ${esc(x.name)}" aria-pressed="${done}">${done?"✓":"○"}</button><span class="taskCategory">${icon(x.cat)}</span><span><strong class="${done?"completedTask":""}">${esc(x.name)}</strong><small>${esc(x.detail)}</small></span>${edit}</div>`,x.name];
+    return [x.time,x.cat,`<div class="taskLine"><button data-act="check" data-arg="${esc(x.key)}" aria-label="Concluir ${esc(x.name)}" aria-pressed="${done}">${done?"✓":"○"}</button><span class="taskCategory">${icon(x.cat)}</span><span><strong class="${done?"completedTask":""}">${esc(x.name)}</strong><small>${esc(x.detail)}</small></span>${edit}</div>`,x.name,Number(state.checks[x.key] || 0),x.key];
   });
   rows.sort(
     (a, b) =>
-      (daily ? a[1].localeCompare(b[1]) : 0) || a[0].localeCompare(b[0]),
+      a[4] - b[4] || (daily ? a[1].localeCompare(b[1]) : 0) || a[0].localeCompare(b[0]),
   );
   if (preview)
     return (
       rows
+        .filter(([, , , , completed]) => !completed)
         .slice(0, 2)
         .map(
           ([time, , , name]) =>
@@ -427,20 +428,23 @@ function agenda(s, filter = "", daily = false, preview = false) {
             "</span>",
         )
         .join("") ||
-      '<span class="todayLine muted">Nenhuma atividade para hoje.</span>'
+      (rows.length ? '<span class="todayLine">✓ Tudo concluído por hoje!</span>' : '<span class="todayLine muted">Nenhuma atividade para hoje.</span>')
     );
-  let group = "";
+  let group = "", showingDone = false;
   return (
     rows
-      .map(([time, cat, body]) => {
+      .map(([time, cat, body, , completed, key]) => {
         let title = "";
-        if (daily && cat !== group) {
+        if (completed && !showingDone) {
+          showingDone = true;
+          title = "<h2>Concluídas</h2>";
+        } else if (!completed && daily && cat !== group) {
           group = cat;
           title = "<h2>" + esc(cat) + "</h2>";
         }
         return (
           title +
-          "<article><time>" +
+          '<article data-activity="' + esc(key) + '"><time>' +
           esc(time) +
           "</time><div>" +
           body +
@@ -449,6 +453,34 @@ function agenda(s, filter = "", daily = false, preview = false) {
       })
       .join("") || '<p class="empty">Nenhuma atividade para este dia.</p>'
   );
+}
+function toggleActivity(key) {
+  const cards = () => root.querySelectorAll("article[data-activity]");
+  const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const previous = new Map();
+  if (animate) for (const card of cards()) {
+    previous.set(card.dataset.activity, card.getBoundingClientRect().top);
+  }
+  state.checks[key] = state.checks[key] ? false : Date.now();
+  save();
+  for (const card of cards()) {
+    const id = card.dataset.activity;
+    const control = card.querySelector('[data-act="check"]');
+    if (id === key) control.focus({preventScroll:true});
+    if (!animate || !previous.has(id)) continue;
+    const dy = previous.get(id) - card.getBoundingClientRect().top;
+    const moved = id === key;
+    if (dy) {
+      const from = "translateY("+dy+"px)";
+      card.animate([{transform:from},{transform:from,offset:0.28},{transform:"translateY(0)"}],
+        {duration:550,easing:"ease-in-out"});
+    }
+    if (moved && state.checks[key]) {
+      card.style.zIndex="1"; card.style.position="relative";
+      const pulse=control.animate([{transform:"scale(.8)"},{transform:"scale(1.3)"},{transform:"scale(1)"}],{duration:240});
+      pulse.finished.then(()=>{setTimeout(()=>{card.style.zIndex="";},320)}).catch(()=>{});
+    }
+  }
 }
 function college() {
   return (
@@ -926,6 +958,41 @@ function prep() {
       .join("")
   );
 }
+function taskSchedule(t) {
+  if (t.repeat === "once") {
+    const day = dateObj(t.date).toLocaleDateString("pt-BR", {weekday:"long",day:"numeric",month:"short",year:"numeric"});
+    return day + " · " + t.time;
+  }
+  const groups = new Map();
+  for (const day of [1,2,3,4,5,6,0]) {
+    if (t.repeat === "weekly" && !t.days.includes(day)) continue;
+    const time = t.times?.[day] || t.time;
+    if (!groups.has(time)) groups.set(time, []);
+    groups.get(time).push(days[day]);
+  }
+  return [...groups].map(([time, names]) =>
+    (names.length === 7 ? "Todos os dias" : names.join(", ")) + " · " + time
+  ).join(" / ");
+}
+function taskCard(t) {
+  return `<article class="row"><span class="libraryTask"><strong>${esc(t.name)}</strong><br><small>${esc(taskSchedule(t))}</small></span><button data-act="task" data-arg="${esc(t.id)}" aria-label="Editar ${esc(t.name)}">${icon("name")}</button></article>`;
+}
+function categoryPage(category) {
+  const tasks = state.tasks.filter(t => t.cat === category);
+  return week() + "<h2>Atividades do dia</h2>" + agenda(date, category) +
+    "<section><h2>Todas as atividades</h2>" + button("+ Nova tarefa", "task", "", "primary") +
+    (tasks.map(taskCard).join("") || '<p class="empty">Nenhuma atividade cadastrada nesta categoria.</p>') + "</section>";
+}
+function taskLibrary() {
+  const groups = new Map();
+  for (const t of state.tasks) {
+    if (!groups.has(t.cat)) groups.set(t.cat, []);
+    groups.get(t.cat).push(t);
+  }
+  return button("+ Nova tarefa","task","","primary") + ([...groups.keys()]
+    .sort((a,b)=>a.localeCompare(b,"pt-BR"))
+    .map(cat => "<section><h2>"+esc(cat)+"</h2>"+groups.get(cat).map(taskCard).join("")+"</section>").join("") || '<p class="empty">Nenhuma tarefa cadastrada.</p>');
+}
 function render() {
   let body = "";
   if (page === "Início") {
@@ -947,23 +1014,11 @@ function render() {
       button("Editar nome", "profileName") +
       "<article><h2>" +
       esc(state.profileName || "Meu perfil") +
-      "</h2><p>Organizador pessoal · versão 1.2</p></article>";
+      "</h2><p>Organizador pessoal · versão 1.3</p></article>";
   } else if (page === "Tarefas") {
-    body =
-      button("+ Nova tarefa", "task", "", "primary") +
-      state.tasks
-        .map(
-          (t) =>
-            '<article class="row"><span>' +
-            esc(t.name) +
-            "<br><small>" +
-            esc(t.cat) +
-            "</small></span>" +
-            button("Editar", "task", t.id) +
-            "</article>",
-        )
-        .join("");
+    body = taskLibrary();
   } else if (page === "Faculdade") body = college();
+  else if (["Casa", "Trabalho", "Cuidado pessoal"].includes(page)) body = categoryPage(page);
   else if (page === "Finanças") body = finance();
   else if (page === "Mercado")
     body =
@@ -1061,8 +1116,7 @@ document.addEventListener("click", (e) => {
       eventForm(a);
       break;
     case "check": {
-      state.checks[a] = !state.checks[a];
-      save();
+      toggleActivity(a);
       document.querySelector("#dayCelebration")?.remove();
       const today=localDate(),activities=dayActivities(today);
       if(state.checks[a] && a.endsWith("/"+today) && activities.length && activities.every(x=>state.checks[x.key])){
