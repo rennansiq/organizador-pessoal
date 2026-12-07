@@ -8,8 +8,8 @@ let state = saved ? JSON.parse(saved) : initial();
 let page = "Início",
   date = localDate(),
   period = "Mês",
-  market = "Lista",
-  editing = false;
+  market = "Lista";
+let editingPage = false;
 const historyStack = [];
 const esc = (v) =>
   String(v ?? "").replace(
@@ -126,6 +126,7 @@ function navigation() {
   );
 }
 function save() {
+  document.querySelector("#stockUndo")?.remove();
   const data = JSON.stringify(state);
   try {
     if (storage) {
@@ -138,6 +139,7 @@ function save() {
   render();
 }
 function go(p) {
+  editingPage = false;
   historyStack.push(page);
   page = p;
   render();
@@ -149,6 +151,7 @@ window.appBack = () => {
     return true;
   }
   if (!historyStack.length) return false;
+  editingPage = false;
   page = historyStack.pop();
   render();
   return true;
@@ -224,6 +227,13 @@ function taskForm(id) {
         .join("") +
       "</div>",
     (f) => {
+      if(!f.get("name").trim()){
+        const input=form.elements.name;
+        input.setCustomValidity("Digite um nome para a tarefa.");
+        input.reportValidity();
+        input.addEventListener("input",()=>input.setCustomValidity(""),{once:true});
+        return false;
+      }
       const ds = f.getAll("day").map(Number),
         repeat = f.get("repeat");
       if (repeat === "weekly" && !ds.length) {
@@ -353,19 +363,20 @@ function courseForm(id) {
     },
   );
 }
-function eventForm(id) {
-  modal(
-    "Agendar trabalho ou prova",
-    '<label>Tipo<select name="kind">' +
-      options(["Trabalho", "Prova"]) +
-      "</select></label>" +
-      field("Título", "name", "text", "", "required") +
-      field("Data", "date", "date", date, "required") +
-      field("Horário", "time", "time", "08:00", "required") +
-      "<small>Aviso na Faculdade a partir de cinco dias antes.</small>",
-    (f) =>
-      state.events.push({ ...Object.fromEntries(f), id: uid(), course: id }),
-  );
+function eventForm(courseId, event = null) {
+  modal(event ? "Editar trabalho ou prova" : "Agendar trabalho ou prova",
+    '<label>Tipo<select name="kind">'+options(["Trabalho","Prova"],event?.kind)+'</select></label>'+
+    field("Título","name","text",event?.name || "","required")+
+    field("Data","date","date",event?.date || date,"required")+
+    field("Horário","time","time",event?.time || "08:00","required")+
+    "<small>Aviso na Faculdade a partir de cinco dias antes.</small>",
+    f=>{
+      const values=Object.fromEntries(f);
+      if (event) {
+        if (values.date !== event.date) delete state.checks["evento:"+event.id+"/"+event.date];
+        Object.assign(event,values);
+      } else state.events.push({...values,id:uid(),course:courseId});
+    });
 }
 function week() {
   return (
@@ -394,12 +405,12 @@ function dayActivities(s){
     if(occurs(t,s))activities.push({time:taskTime(t,s),cat:t.cat,name:t.name,detail:t.cat,key:t.id+"/"+s,edit:t.id});
   }
   for(const c of state.courses){
-    if(s<c.start||s>c.end)continue;
+    if(s<c.start||s>c.end||(c.archivedOn && s>=c.archivedOn))continue;
     for(const slot of c.slots.filter(x=>x.day===weekday(s))){
       activities.push({time:slot.a,cat:"Faculdade",name:"Aula de "+c.name,detail:slot.a+"–"+slot.b,key:"aula:"+c.id+":"+slot.a+"/"+s});
     }
   }
-  for(const e of state.events.filter(e=>e.date===s)){
+  for(const e of state.events.filter(e=>e.date===s && !courseArchivedAt(state,e.course,s))){
     activities.push({time:e.time,cat:"Faculdade",name:e.kind+" · "+e.name,detail:"Faculdade",key:"evento:"+e.id+"/"+s});
   }
   return activities;
@@ -407,7 +418,7 @@ function dayActivities(s){
 function agenda(s, filter = "", daily = false, preview = false) {
   const rows=dayActivities(s).filter(x=>!filter||x.cat===filter).map(x=>{
     const done=!!state.checks[x.key];
-    const edit=x.edit ? `<button data-act="task" data-arg="${esc(x.edit)}" aria-label="Editar ${esc(x.name)}">${icon("name")}</button>`:"";
+    const edit=x.edit ? editRemove(x.name,x.edit,"task","deleteTask"):"";
     return [x.time,x.cat,`<div class="taskLine"><button data-act="check" data-arg="${esc(x.key)}" aria-label="Concluir ${esc(x.name)}" aria-pressed="${done}">${done?"✓":"○"}</button><span class="taskCategory">${icon(x.cat)}</span><span><strong class="${done?"completedTask":""}">${esc(x.name)}</strong><small>${esc(x.detail)}</small></span>${edit}</div>`,x.name,Number(state.checks[x.key] || 0),x.key];
   });
   rows.sort(
@@ -510,7 +521,7 @@ function college() {
     agenda(date, "Faculdade") +
     "<h2>Minhas matérias</h2>" +
     button("+ Adicionar matéria", "course", "", "primary") +
-    state.courses
+    state.courses.filter(c=>!c.archivedOn)
       .map(
         (c) =>
           "<article><h3>" +
@@ -520,29 +531,18 @@ function college() {
             .map((s) => esc(days[s.day] + " " + s.a + "–" + s.b))
             .join(" · ") +
           "</p>" +
-          state.events
-            .filter((e) => e.course === c.id)
-            .map(
-              (e) =>
-                "<p>" +
-                esc(
-                  e.kind +
-                    " · " +
-                    e.name +
-                    " · " +
-                    pretty(e.date) +
-                    " " +
-                    e.time,
-                ) +
-                "</p>",
-            )
+          state.events.filter(e=>e.course===c.id).map(e=>
+            '<div class="row"><span>'+esc(e.kind+" · "+e.name+" · "+pretty(e.date)+" "+e.time)+'</span>'+
+            editRemove(e.name,e.id,"editEvent","deleteEvent")+'</div>'
+          )
             .join("") +
           '<div class="actions">' +
-          button("Editar", "course", c.id) +
+          (editingPage ? button("Editar", "course", c.id)+button("Arquivar matéria","archiveCourse",c.id) : "") +
           button("+ Trabalho ou prova", "event", c.id) +
           "</div></article>",
       )
       .join("") +
+    (state.courses.some(c=>c.archivedOn)?'<details><summary>Matérias arquivadas</summary>'+state.courses.filter(c=>c.archivedOn).map(c=>'<article><h3>'+esc(c.name)+'</h3><small>Arquivada em '+esc(pretty(c.archivedOn))+'</small>'+state.events.filter(e=>e.course===c.id).map(e=>'<p>'+esc(e.kind+' · '+e.name+' · '+pretty(e.date)+' '+e.time)+'</p>').join('')+(editingPage?button("Restaurar matéria","restoreCourse",c.id):"")+'</article>').join("")+'</details>':"")+
     button("+ Tarefa de faculdade", "task")
   );
 }
@@ -619,7 +619,7 @@ function finance() {
           esc(pretty(e.date) + " · " + e.cat) +
           "</small></span>" +
           money(e.cents) +
-          button("Excluir", "removeExpense", e.id) +
+          editRemove(e.note||e.cat,e.id,"expense","removeExpense") +
           "</div>",
       )
       .join("")
@@ -655,59 +655,92 @@ function addExpenseCategory(){
  form.elements.cat.innerHTML=options(expenseCategories(),selected);
  form.querySelector("#categoryEditor").hidden=true;input.value="";return true;
 }
-function expenseForm() {
+function expenseForm(id) {
+  const expense=lookup(state.expenses,id);
   modal(
-    "Adicionar gasto",
+    expense?"Editar gasto":"Adicionar gasto",
     field(
       "Valor em reais",
       "value",
       "number",
-      "",
+      expense ? (expense.cents/100).toFixed(2) : "",
       'min="0.01" max="9999999" step=".01" required',
     ) +
-      '<div class="categoryPicker"><label>Categoria<select name="cat">'+options(expenseCategories(),"Mercado")+'</select></label><button type="button" aria-label="Adicionar categoria" data-act="categoryEdit">'+icon("name")+'</button></div><div id="categoryEditor" hidden>'+field("Nova categoria","newCat","text","","maxlength=60")+button("Adicionar categoria","categoryAdd")+'</div>'+
-      field("Data", "date", "date", date, "required") +
-      field("Descrição", "note", "text"),
+      '<div class="categoryPicker"><label>Categoria<select name="cat">'+options(expenseCategories(),expense?.cat||"Mercado")+'</select></label><button type="button" aria-label="Adicionar categoria" data-act="categoryEdit">'+icon("name")+'</button></div><div id="categoryEditor" hidden>'+field("Nova categoria","newCat","text","","maxlength=60")+button("Adicionar categoria","categoryAdd")+'</div>'+
+      field("Data", "date", "date", expense?.date||date, "required") +
+      field("Descrição", "note", "text",expense?.note||""),
     (f) => {
       if(!form.querySelector("#categoryEditor").hidden && form.elements.newCat.value.trim())addExpenseCategory();
       let cat = form.elements.cat.value;
       if (!cat) return false;
       if (cat.toLowerCase() === "mercado") cat = "Mercado";
-      state.expenses.push({
-        id: uid(),
+      const values={
         cat,
         date: f.get("date"),
         note: f.get("note"),
         cents: Math.round(Number(f.get("value")) * 100),
-      });
+      };
+      if(expense)Object.assign(expense,values);else state.expenses.push({id:uid(),...values});
     },
   );
 }
+function initShoppingCategories() {
+  if (state.shoppingCategories) return;
+  const defaults = [
+    ["Despensa", ["Arroz", "Feijão", "Macarrão", "Aveia"]],
+    ["Hortifruti", ["Cenoura", "Tomate", "Cebola", "Banana"]],
+    ["Carnes e ovos", ["Frango", "Ovos"]],
+  ];
+  state.shoppingCategories = defaults.map(([name, names]) => {
+    const id = uid();
+    for (const item of state.items) {
+      if (names.includes(item.name)) item.group = id;
+    }
+    return {id, name};
+  });
+}
+function shoppingCategoryForm(id) {
+  const category = lookup(state.shoppingCategories, id);
+  modal(category ? "Editar categoria" : "Adicionar categoria",
+    field("Nome da categoria","groupName","text",category?.name || "",'required maxlength="60"'), f => {
+      const name = f.get("groupName").trim();
+      if (!name || [ {name:"Sem categoria"}, ...state.shoppingCategories.filter(c=>c!==category)]
+          .some(c=>c.name.localeCompare(name,"pt-BR",{sensitivity:"base"})===0)) {
+        form.elements.groupName.setCustomValidity("Escolha um nome único para a categoria.");
+        form.elements.groupName.reportValidity();
+        return false;
+      }
+      if (category) category.name=name;
+      else state.shoppingCategories.push({id:uid(),name});
+    });
+  form.elements.groupName.oninput=()=>form.elements.groupName.setCustomValidity("");
+}
+function removeShoppingCategory(id) {
+  const category=lookup(state.shoppingCategories,id);
+  if(!category)return;
+  modal("Remover categoria?", "<p>"+esc(category.name)+" será removida. Seus itens ficarão em <b>Sem categoria</b>.</p>",()=>{
+    for(const item of state.items) if(item.group===id) delete item.group;
+    state.shoppingCategories=state.shoppingCategories.filter(c=>c.id!==id);
+  });
+  form.querySelector(".primary").textContent="Remover categoria";
+}
 function itemForm(id) {
+  initShoppingCategories();
   const item = lookup(state.items, id) || {
     id: uid(),
     name: "",
-    qty: 1,
+    have: 0,
     unit: "un",
     checked: false,
   };
+  const peers=group=>state.items.filter(x=>x.id!==item.id && (x.group||"")===group);
+  let position=state.items.filter(x=>(x.group||"")===(item.group||"")).indexOf(item);
   modal(
     id ? "Editar item" : "Adicionar item",
     field("Item", "name", "text", item.name, "required") +
-      (initialItems.some(
-        ([name, , unit]) => name === item.name && unit === item.unit,
-      )
-        ? '<label><input name="autoQty" type="checkbox" ' +
-          (item.manual ? "" : "checked") +
-          "> Calcular pelo cardápio dos próximos sete dias</label>"
-        : "") +
-      field(
-        "Necessário na semana",
-        "qty",
-        "number",
-        suggestedQuantity(state, item, localDate()),
-        'min="0" step="any" required',
-      ) +
+      '<label>Categoria<select name="group"><option value="">Sem categoria</option>'+
+      state.shoppingCategories.map(c=>`<option value="${esc(c.id)}" ${item.group===c.id?"selected":""}>${esc(c.name)}</option>`).join("")+
+      "</select></label>"+
       field(
         "Já tenho em casa",
         "have",
@@ -715,140 +748,131 @@ function itemForm(id) {
         item.have || 0,
         'min="0" step="any" required',
       ) +
-      field("Unidade", "unit", "text", item.unit, "required"),
+      field("Unidade", "unit", "text", item.unit, "required") +
+      (id ? '<div class="shopMoves"><button type="button" name="up">↑ Subir</button><button type="button" name="down">↓ Descer</button><output name="rank"></output></div>' : ""),
     (f) => {
+      const normalize=value=>value.trim().replace(/\s+/g," ").toLocaleLowerCase("pt-BR");
+      const duplicate=state.items.find(other=>other.id!==item.id && normalize(other.name)===normalize(f.get("name")) && normalize(other.unit)===normalize(f.get("unit")));
+      if(duplicate){
+        const amount=Number(f.get("have"));
+        modal("Item já cadastrado","<p>"+esc(duplicate.name)+" já está na lista. Atualizar o estoque de "+esc((duplicate.have||0)+" "+duplicate.unit)+" para "+esc(amount+" "+duplicate.unit)+"?</p>",()=>{
+          duplicate.have=amount;
+          if(amount>0)duplicate.checked=false;
+        });
+        form.querySelector(".primary").textContent="Atualizar estoque";
+        return false;
+      }
       Object.assign(item, {
         name: f.get("name").trim(),
-        manual: !f.has("autoQty"),
-        qty: Number(f.get("qty")),
+        group: f.get("group") || "",
+        checked: Number(f.get("have")) > 0 ? false : item.checked,
         have: Number(f.get("have")),
         unit: f.get("unit"),
       });
       if (!id) state.items.push(item);
+      else {
+        const ordered=peers(item.group);
+        ordered.splice(position,0,item);
+        let index=0;
+        state.items=state.items.map(x=>(x.group||"")===item.group?ordered[index++]:x);
+      }
     },
   );
-  const auto = form.elements.autoQty;
-  if (auto) {
-    const sync = () => {
-      form.elements.qty.readOnly = auto.checked;
+  if(id){
+    const sync=()=>{
+      const last=peers(form.elements.group.value).length;
+      form.elements.up.disabled=position<=0;
+      form.elements.down.disabled=position>=last;
+      form.elements.rank.value=(position+1)+" de "+(last+1);
     };
-    auto.onchange = sync;
+    form.elements.up.onclick=()=>{position--;sync()};
+    form.elements.down.onclick=()=>{position++;sync()};
+    form.elements.group.onchange=()=>{position=peers(form.elements.group.value).length;sync()};
     sync();
   }
 }
+function shoppingGroup(group) {
+  const items=state.items.filter(item=>(item.group||"")===group.id);
+  if(!items.length && !group.id)return "";
+  const controls=group.id?editRemove(group.name,group.id,"shopCategory","removeShopCategory"):"";
+  return '<section class="shoppingGroup"><header class="row"><h3>'+esc(group.name)+'</h3>'+controls+'</header>'+items.map(item=>{
+    return '<div class="panel"><div class="shopLine"><button class="shopToggle" data-act="itemCheck" data-arg="'+esc(item.id)+'" aria-pressed="'+!!item.checked+'">'+(item.checked?'✓':'○')+' <span class="'+(item.checked?'done':'')+'">'+esc(item.name)+'</span></button><b>'+esc(Number(item.have ?? 0).toLocaleString("pt-BR",{maximumFractionDigits:20})+" "+item.unit)+'</b>'+
+      editRemove(item.name,item.id,"item","removeItem")+'</div></div>';
+  }).join("")+"</section>";
+}
 function shopping() {
-  return (
-    budget(localDate()) +
-    '<div class="row"><h2>Compras da semana</h2>' +
-    button(editing ? "Concluir" : "Editar", "editList") +
-    '</div><p class="muted">Sugestão inicial para uma pessoa. A quantidade a comprar desconta o que você já tem.</p>' +
-    state.items
-      .map(
-        (it) =>
-          '<div class="panel row">' +
-          button(it.checked ? "✓" : "○", "itemCheck", it.id) +
-          '<span class="' +
-          (it.checked ? "done" : "") +
-          '">' +
-          esc(it.name) +
-          "</span><b>" +
-          esc(
-            Math.max(
-              0,
-              suggestedQuantity(state, it, localDate()) - (it.have || 0),
-            ) +
-              " " +
-              it.unit,
-          ) +
-          "</b>" +
-          (editing
-            ? button("Editar", "item", it.id) +
-              button("Excluir", "removeItem", it.id)
-            : "") +
-          "</div>",
-      )
-      .join("") +
-    '<div class="actions">' +
-    button("+ Adicionar item", "item", "", "primary") +
-    button("Desmarcar compras", "resetList") +
-    "</div>"
-  );
+  initShoppingCategories();
+  return budget(localDate())+'<h2>Estoque em casa</h2>'+button("+ Adicionar categoria","shopCategory")+
+    [...state.shoppingCategories,{id:"",name:"Sem categoria"}].map(shoppingGroup).join("")+
+    '<div class="actions">'+button("+ Adicionar item","item","","primary")+button("Desmarcar itens","resetList")+'</div>';
 }
 function newRecipe() {
-  const items = state.items;
+  const dayChoices=[1,2,3,4,5,6,0].map(day=>
+    `<label><input type="checkbox" name="mealDay" value="${day}" ${day===weekday(date)?"checked":""}> ${days[day]}</label>`
+  ).join("");
   const parts = [
     ...new Set([...Object.keys(prepSteps), ...Object.keys(state.stock)]),
   ];
   modal(
-    "Adicionar receita",
-    field("Nome da receita", "name", "text", "", "required maxlength=100") +
-      "<h3>Ingredientes por porção</h3>" +
-      items
-        .map(
-          (item, i) =>
-            `<div class="ingredient"><label><input type="checkbox" name="ingredient" value="${i}"> ${esc(item.name)}</label><label>Qtd. (${esc(item.unit)})<input type="number" name="qty${i}" min="0.01" step="any" value="1"></label></div>`,
-        )
-        .join("") +
-      '<p><small>Para incluir outro ingrediente, adicione-o à lista de compras.</small></p><label>Modo de preparo<textarea name="steps" required></textarea></label><h3>Porções usadas do estoque</h3>' +
+    "Adicionar refeição",
+    field("Horário","time","time","12:00","required")+
+    '<fieldset class="mealDays"><legend>Dias da semana</legend>'+dayChoices+'</fieldset>'+
+    '<label>Receita<select name="source"><option value="">Criar uma receita</option>'+options(Object.keys(recipeBook(state)))+'</select></label><div id="recipeFields">'+field("Nome da receita", "name", "text", "", "required maxlength=100") +
+      '<label>Modo de preparo<textarea name="steps" required></textarea></label><h3>Porções usadas do estoque</h3>' +
       parts
         .map(
           (p) =>
             `<label><input type="checkbox" name="part" value="${esc(p)}"> ${esc(p)}</label>`,
         )
-        .join(""),
+        .join("")+"</div>",
     (f) => {
-      const name = f.get("name").trim(),
-        steps = f.get("steps").trim();
-      const indexes = f.getAll("ingredient");
-      if (!name || name in recipeBook(state) || !steps || !indexes.length) {
-        alert("Informe um nome novo, o preparo e ao menos um ingrediente.");
-        return false;
-      }
-      const amounts = Object.create(null);
-      for (const i of indexes) {
-        const item = items[Number(i)],
-          qty = Number(f.get("qty" + i));
-        if (!(qty > 0)) {
-          alert("Informe a quantidade do ingrediente.");
-          return false;
+      const selectedDays=f.getAll("mealDay");
+      if (!selectedDays.length) { alert("Selecione pelo menos um dia da semana."); return false; }
+      let name=f.get("source");
+      if (!name) {
+        name=f.get("name").trim();
+        const steps=f.get("steps").trim();
+        if(!name || name in recipeBook(state) || !steps) {
+          alert("Informe um nome novo e o modo de preparo."); return false;
         }
-        amounts[item.name] = { qty, unit: item.unit };
+        state.customRecipes={...state.customRecipes,[name]:{steps,parts:f.getAll("part")}};
       }
-      state.customRecipes = {
-        ...state.customRecipes,
-        [name]: { steps, parts: f.getAll("part"), amounts },
-      };
+      const series=uid();
+      for(const day of selectedDays){
+        const prefix=day+"-";
+        const slots=Object.keys(state.menu).filter(k=>k.startsWith(prefix)).map(k=>Number(k.slice(prefix.length)));
+        state.menu[prefix+(Math.max(3,...slots)+1)]={time:f.get("time"),name,series};
+      }
     },
   );
+  form.elements.source.onchange=()=>{
+    const fields=form.querySelector("#recipeFields");
+    fields.hidden=!!form.elements.source.value;
+    fields.querySelectorAll("input,textarea").forEach(el=>el.disabled=fields.hidden);
+  };
 }
-function newPrep() {
-  modal(
-    "Adicionar preparo",
-    field(
-      "Preparo",
-      "part",
-      "text",
-      "",
-      "required maxlength=100 list=prepNames",
-    ) +
-      '<datalist id="prepNames">' +
-      options([
-        ...new Set([...Object.keys(prepSteps), ...Object.keys(state.stock)]),
-      ]) +
-      "</datalist>" +
-      field(
-        "Porções preparadas",
-        "portions",
-        "number",
-        1,
-        'min="1" step="1" required',
-      ),
-    (f) => {
-      const part = f.get("part").trim();
-      if (!part || part in Object.prototype) return false;
-      state.stock[part] = (state.stock[part] || 0) + Number(f.get("portions"));
-    },
-  );
+function newPrep(existing = "") {
+  const names = [...new Set([...Object.keys(prepSteps), ...Object.keys(state.stock)])];
+  const instructions = name => state.prepMethods?.[name] ?? prepSteps[name] ?? "";
+  modal(existing ? "Editar modo de preparo" : "Adicionar preparo",
+    field("Preparo", "part", "text", existing, existing ? "readonly" : "required maxlength=100 list=prepNames") +
+    '<datalist id="prepNames">'+options(names)+'</datalist>'+
+    '<label>Modo de preparo<textarea name="steps" required>'+esc(instructions(existing))+'</textarea></label>'+
+    (existing ? "" : field("Porções já preparadas", "portions", "number", 0, 'min="0" step="1" required')),
+    f => {
+      const name=f.get("part").trim(), steps=f.get("steps").trim();
+      if (!name || name in Object.prototype || !steps) {
+        alert("Informe o nome e o modo de preparo."); return false;
+      }
+      state.hiddenMethods=(state.hiddenMethods||[]).filter(p=>p!==name);
+      state.hiddenStock=(state.hiddenStock||[]).filter(p=>p!==name);
+      state.prepMethods={...state.prepMethods,[name]:steps};
+      state.stock[name]=(state.stock[name]||0)+Number(f.get("portions")||0);
+    });
+  form.elements.part.onchange=()=>{
+    const method=instructions(form.elements.part.value.trim());
+    if(method && !form.elements.steps.value.trim())form.elements.steps.value=method;
+  };
 }
 function mealForm(i) {
   const m = mealAt(state, date, i);
@@ -857,18 +881,33 @@ function mealForm(i) {
     field("Horário", "time", "time", m.time, "required") +
       '<label>Receita<select name="name">' +
       options(Object.keys(recipeBook(state)), m.name) +
-      "</select></label><small>Repete neste dia da semana.</small>",
+      '</select></label><label><input type="checkbox" name="allDays"> Aplicar receita e horário a todos os dias da semana</label>',
     (f) => {
-      state.menu[weekday(date) + "-" + i] = Object.fromEntries(f);
+      const changed={name:f.get("name"),time:f.get("time")};
+      const ready=state.ready[date+"-"+i];
+      if(ready && ready.meal.name!==changed.name)undoMeal(date,i);
+      else if(ready)ready.meal={...changed};
+      const day=weekday(date), key=day+"-"+i;
+      if(i>=4)changed.series=m.series||uid();
+      state.menu[key]=changed;
+      if(f.has("allDays"))for(let dayIndex=0;dayIndex<7;dayIndex++){
+        if(dayIndex===day)continue;
+        if(i<4){state.menu[dayIndex+"-"+i]={...changed};continue}
+        const keys=Object.keys(state.menu).filter(k=>k.startsWith(dayIndex+"-"));
+        const target=keys.find(k=>state.menu[k]?.series===changed.series) ||
+          dayIndex+"-"+(Math.max(3,...keys.map(k=>Number(k.split("-")[1])))+1);
+        state.menu[target]={...changed};
+      }
     },
   );
 }
 function menu() {
+  const forecast = portionForecast(state, date).meals;
   return (
     week() +
-    '<div class="marketActions">'+button("+ Adicionar receita", "newRecipe") +
-    button("+ Adicionar preparo", "newPrep") + "</div>"+
-    [0, 1, 3, 2]
+    '<div class="marketActions">'+button("+ Adicionar refeição", "newRecipe") +
+    "</div>"+
+    mealSlots(state,date).sort((a,b)=>mealAt(state,date,a).time.localeCompare(mealAt(state,date,b).time))
       .map((i) => {
         const key = date + "-" + i;
         const m = state.ready[key]?.meal || mealAt(state, date, i),
@@ -877,7 +916,7 @@ function menu() {
           "<article><time>" +
           esc(m.time) +
           "</time> · " +
-          ["Café da manhã", "Almoço", "Jantar", "Café da tarde"][i] +
+          (["Café da manhã", "Almoço", "Jantar", "Café da tarde"][i] || "Refeição") +
           "<h3>" +
           esc(m.name) +
           "</h3><p>" +
@@ -890,23 +929,13 @@ function menu() {
               "</small>"
             : "") +
           "</p>" +
-          r.parts
-            .map(
-              (p) =>
-                "<small>" +
-                esc(p) +
-                " · " +
-                (state.ready[key]
-                  ? "preparado"
-                  : (state.stock[p] || 0) > 0
-                    ? "só aquecer"
-                    : "preparar") +
-                "</small><br>",
-            )
-            .join("") +
-          (r.fresh
-            ? '<small class="accent">' + esc(r.fresh) + "</small>"
-            : "") +
+          r.parts.map(part=>{
+            if (state.ready[key]) return `<small class="prepStatus available">✓ ${esc(part)} · preparado</small>`;
+            const stock=forecast.get(key)?.get(part) || 0;
+            const availability=stock===1?"1 porção":stock+" porções";
+            return `<small class="prepStatus ${stock?"available":"missing"}">${stock?"✓ ":""}${esc(part)} · ${stock?"só aquecer":"preparar"} · ${availability}</small>`;
+          }).join("")+
+          (r.fresh ? '<small class="prepStatus '+(state.ready[key]?'available':'missing')+'">'+(state.ready[key]?'✓ ':'')+esc(r.fresh)+'</small>' : '')+
           '<div class="actions">' +
           button(
             state.ready[key] ? "✓ Pronto · desfazer" : "Marcar como pronto",
@@ -914,49 +943,30 @@ function menu() {
             i,
             "primary",
           ) +
-          (state.ready[key] ? "" : button("Editar", "meal", i)) +
+          editRemove(m.name,i,"meal","deleteMeal") +
           "</div></article>"
         );
       })
-      .join("") +
-    button("Preparo da semana →", "go", "Preparo da semana")
+      .join("")
   );
 }
 function prep() {
-  return (
-    "<p>Para " +
-    esc(pretty(date)) +
-    " e o dia seguinte.</p><h2>O que cozinhar</h2>" +
-    (deficits(state, date)
-      .map(
-        ([p, n]) =>
-          '<article class="hero"><h3>' +
-          esc(p) +
-          " · " +
-          n +
-          " porção(ões)</h3><p>" +
-          esc(prepSteps[p] || "Prepare as porções para o cardápio.") +
-          "</p>" +
-          button("Registrar preparo", "stock", p, "primary") +
-          "</article>",
-      )
-      .join("") ||
-      "<p>As porções disponíveis cobrem as bases das próximas refeições.</p>") +
-    "<h2>Porções disponíveis</h2>" +
-    button("+ Adicionar preparo", "newPrep") +
-    [...new Set([...Object.keys(prepSteps), ...Object.keys(state.stock)])]
-      .map(
-        (p) =>
-          '<div class="panel row"><span>' +
-          esc(p) +
-          " · " +
-          (state.stock[p] || 0) +
-          "</span>" +
-          button("Ajustar", "stock", p) +
-          "</div>",
-      )
-      .join("")
-  );
+  const needed=new Map(deficits(state,date));
+  const stockNames=[...new Set([...Object.keys(prepSteps),...Object.keys(state.stock)])];
+  const customNames=Object.keys(state.stock).filter(name=>!Object.prototype.hasOwnProperty.call(prepSteps,name));
+  const cookNames=[...new Set([...needed.keys(),...Object.keys(state.prepMethods||{}),...customNames])];
+  return '<h2>Porções disponíveis</h2>'+button("+ Adicionar preparo","newPrep","","primary")+
+    stockNames.filter(name=>!state.hiddenStock?.includes(name)).map(name=>'<div class="panel row"><span>'+esc(name)+' · '+(state.stock[name]||0)+'</span>'+editRemove(name,name,"stock","deleteStock")+'</div>').join("")+
+    '<h2>O que cozinhar</h2><p>Para '+esc(pretty(date))+' e o dia seguinte.</p>'+
+    (cookNames.filter(name=>!state.hiddenMethods?.includes(name)).map(name=>{
+      const n=needed.get(name)||0;
+      const method=state.prepMethods?.[name] ?? prepSteps[name];
+      return '<article class="hero"><h3>'+esc(name)+'</h3>'+
+        (n?'<p>Faltam '+n+(n===1?' porção':' porções')+' para o cardápio.</p>':'')+
+        (method?'<p style="white-space:pre-line">'+esc(method)+'</p>':'')+
+        '<div class="actions">'+button("Registrar preparo","stock",name)+
+        editRemove(name,name,"prepMethod","deleteMethod")+'</div></article>';
+    }).join("")||'<p>As porções disponíveis cobrem as bases das próximas refeições.</p>');
 }
 function taskSchedule(t) {
   if (t.repeat === "once") {
@@ -974,8 +984,23 @@ function taskSchedule(t) {
     (names.length === 7 ? "Todos os dias" : names.join(", ")) + " · " + time
   ).join(" / ");
 }
+function editRemove(name, id, editAction, removeAction) {
+  if (!editingPage) return "";
+  return `<span class="editRemove"><button type="button" data-act="${editAction}" data-arg="${esc(id)}" aria-label="Editar ${esc(name)}">${icon("name")}</button><button type="button" data-act="${removeAction}" data-arg="${esc(id)}" aria-label="Excluir ${esc(name)}">×</button></span>`;
+}
+function confirmRemoval(title, message, remove) {
+  modal(title,"<p>"+esc(message)+"</p>",remove);
+  const submit=form.querySelector(".primary");submit.textContent="Excluir";submit.className="removeExpense";
+  form.querySelector("[data-act=close]").focus();
+}
+function undoMeal(date,slot) {
+  const key=date+"-"+slot, done=state.ready[key];
+  if(!done)return;
+  for(const part of done.used)state.stock[part]=(state.stock[part]||0)+1;
+  delete state.ready[key];
+}
 function taskCard(t) {
-  return `<article class="row"><span class="libraryTask"><strong>${esc(t.name)}</strong><br><small>${esc(taskSchedule(t))}</small></span><button data-act="task" data-arg="${esc(t.id)}" aria-label="Editar ${esc(t.name)}">${icon("name")}</button></article>`;
+  return `<article class="row"><span class="libraryTask"><strong>${esc(t.name)}</strong><br><small>${esc(taskSchedule(t))}</small></span>${editRemove(t.name,t.id,"task","deleteTask")}</article>`;
 }
 function categoryPage(category) {
   const tasks = state.tasks.filter(t => t.cat === category);
@@ -1011,10 +1036,10 @@ function render() {
         .join("") || "<p>Nenhum trabalho ou prova nos próximos cinco dias.</p>";
   } else if (page === "Perfil") {
     body =
-      button("Editar nome", "profileName") +
+      (editingPage ? button("Editar nome", "profileName") : "") +
       "<article><h2>" +
       esc(state.profileName || "Meu perfil") +
-      "</h2><p>Organizador pessoal · versão 1.3</p></article>";
+      "</h2><p>Organizador pessoal · versão 1.4</p></article>";
   } else if (page === "Tarefas") {
     body = taskLibrary();
   } else if (page === "Faculdade") body = college();
@@ -1023,7 +1048,7 @@ function render() {
   else if (page === "Mercado")
     body =
       '<div class="tabs">' +
-      ["Lista", "Receitas", "Tarefas"]
+      ["Lista", "Receitas", "Preparo da semana", "Tarefas"]
         .map((p) => button(p, "market", p, market === p ? "active" : ""))
         .join("") +
       "</div>" +
@@ -1031,10 +1056,9 @@ function render() {
         ? shopping()
         : market === "Receitas"
           ? menu()
-          : week() +
+          : market === "Preparo da semana" ? prep() : week() +
             agenda(date, "Mercado") +
             button("+ Tarefa de mercado", "task"));
-  else if (page === "Preparo da semana") body = prep();
   else {
     const isToday = page === "Hoje" || page === "Tarefas diárias";
     body =
@@ -1052,6 +1076,7 @@ function render() {
     "<h1>" +
     esc(page) +
     "</h1>" +
+    (!["Início","Avisos"].includes(page)?'<button class="pageEdit" data-act="togglePageEdit" aria-pressed="'+editingPage+'">'+(editingPage?"Concluir":"Editar")+'</button>':"") +
     (page === "Início"
       ? '<button class="bell" data-act="go" data-arg="Avisos" aria-label="Avisos">' +
         icon("Avisos") +
@@ -1089,7 +1114,7 @@ document.addEventListener("click", (e) => {
       break;
     case "go":
       if (page === a) break;
-      if (a !== "Preparo da semana") date = localDate();
+      date = localDate();
       go(a);
       break;
     case "back":
@@ -1109,9 +1134,28 @@ document.addEventListener("click", (e) => {
     case "task":
       taskForm(a);
       break;
+    case "archiveCourse": {
+      const course=lookup(state.courses,a);
+      modal("Arquivar matéria?", "<p>"+esc(course.name)+" ficará em Matérias arquivadas, com o histórico de trabalhos e provas.</p>",()=>{course.archivedOn=localDate()});
+      form.querySelector(".primary").textContent="Arquivar";break;
+    }
+    case "restoreCourse": delete lookup(state.courses,a).archivedOn;save();break;
     case "course":
       courseForm(a);
       break;
+    case "editEvent": {
+      const event=lookup(state.events,a);
+      if(event)eventForm(event.course,event);
+      break;
+    }
+    case "deleteEvent": {
+      const event=lookup(state.events,a);
+      if(event)confirmRemoval("Excluir trabalho ou prova?",event.name+" será removido da matéria, da agenda e dos avisos.",()=>{
+        state.events=state.events.filter(e=>e.id!==a);
+        delete state.checks["evento:"+a+"/"+event.date];
+      });
+      break;
+    }
     case "event":
       eventForm(a);
       break;
@@ -1134,7 +1178,7 @@ document.addEventListener("click", (e) => {
     case "categoryAdd":
       if(addExpenseCategory())save();break;
     case "expense":
-      expenseForm();
+      expenseForm(a);
       break;
     case "removeExpense":
       {
@@ -1159,27 +1203,56 @@ document.addEventListener("click", (e) => {
         form.querySelector("[data-act=close]").focus();
       }
       break;
+    case "deleteTask": {
+      const task=lookup(state.tasks,a);if(!task)break;
+      confirmRemoval("Excluir tarefa?",task.name+" será excluída de todas as listas e datas.",()=>{
+        state.tasks=state.tasks.filter(t=>t.id!==a);
+        for(const k of Object.keys(state.checks))if(k.startsWith(a+"/"))delete state.checks[k];
+      });break;
+    }
+    case "deleteMeal": {
+      const slot=Number(a);
+      confirmRemoval("Excluir refeição?",mealAt(state,date,slot).name+" sairá do cardápio deste dia da semana.",()=>{
+        undoMeal(date,slot);state.menu[weekday(date)+"-"+slot]=null;
+      });break;
+    }
+    case "deleteStock":
+      confirmRemoval("Excluir porções?",a+" sairá da lista de porções disponíveis e o saldo será zerado.",()=>{
+        state.stock[a]=0;state.hiddenStock=[...new Set([...(state.hiddenStock||[]),a])];
+      });break;
+    case "deleteMethod":
+      confirmRemoval("Excluir preparo?",a+" sairá de O que cozinhar. As porções disponíveis serão mantidas.",()=>{
+        if(state.prepMethods)delete state.prepMethods[a];
+        state.hiddenMethods=[...new Set([...(state.hiddenMethods||[]),a])];
+      });break;
     case "newRecipe":
       newRecipe();
       break;
     case "newPrep":
       newPrep();
       break;
+    case "togglePageEdit": editingPage=!editingPage;render();break;
     case "market":
       market = a;
       render();
       break;
-    case "editList":
-      editing = !editing;
-      render();
-      break;
+    case "shopCategory": shoppingCategoryForm(a); break;
+    case "removeShopCategory": removeShoppingCategory(a); break;
     case "item":
       itemForm(a);
       break;
     case "itemCheck": {
       const it = lookup(state.items, a);
+      const previous=it.have||0;
       it.checked = !it.checked;
+      if (it.checked) it.have = 0;
       save();
+      if(it.checked && previous>0){
+        const toast=document.createElement("aside");toast.id="stockUndo";toast.setAttribute("role","status");
+        toast.innerHTML="<span>"+esc(it.name)+" · Estoque zerado</span><button type='button'>Desfazer</button>";
+        toast.querySelector("button").onclick=()=>{it.checked=false;it.have=previous;save()};
+        document.body.append(toast);setTimeout(()=>toast.remove(),7000);
+      }
       break;
     }
     case "removeItem":
@@ -1212,6 +1285,7 @@ document.addEventListener("click", (e) => {
       save();
       break;
     }
+    case "prepMethod": newPrep(a); break;
     case "stock": {
       const current = state.stock[a] || 0,
         n = deficits(state, date).find((x) => x[0] === a)?.[1] || 0;
@@ -1226,6 +1300,7 @@ document.addEventListener("click", (e) => {
         ),
         (f) => {
           state.stock[a] = Number(f.get("total"));
+          state.hiddenStock=(state.hiddenStock||[]).filter(p=>p!==a);
         },
       );
       break;

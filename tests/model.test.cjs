@@ -39,9 +39,9 @@ test("sugestões descontam porções e refeições prontas", () => {
   const s = initial();
   s.stock.Feijão = 1;
   const date = "2026-12-08";
-  assert.equal(Object.fromEntries(deficits(s, date)).Feijão, 1);
+  assert.equal(Object.fromEntries(deficits(s, date, date)).Feijão, 1);
   s.ready[date + "-1"] = {};
-  assert.equal(Object.fromEntries(deficits(s, date)).Feijão, undefined);
+  assert.equal(Object.fromEntries(deficits(s, date, date)).Feijão, undefined);
 });
 
 test("compras acompanham o cardápio e respeitam ajuste manual", () => {
@@ -55,4 +55,24 @@ test("compras acompanham o cardápio e respeitam ajuste manual", () => {
     suggestedQuantity(state, { ...banana, manual: true, qty: 4 }, "2026-12-07"),
     4,
   );
+});
+
+test("previsão distribui as porções por dia e horário sem alterar o estoque", () => {
+  const {portionForecast}=require("../app/src/main/assets/model.js");
+  const state=initial(), tue="2026-12-08", wed="2026-12-09";
+  for(const day of [2,3])for(const slot of [0,1,2,3])state.menu[day+"-"+slot]=null;
+  const dish="Arroz, feijão e legumes";
+  state.menu["2-1"]={name:dish,time:"12:00"};
+  state.menu["3-1"]={name:dish,time:"18:00"};
+  state.menu["3-4"]={name:dish,time:"08:00"};
+  state.stock.Arroz=2;
+  const forecast=()=>portionForecast(state,wed,wed,tue);
+  assert.equal(forecast().meals.get(wed+"-4").get("Arroz"),1);
+  assert.equal(forecast().meals.get(wed+"-1").get("Arroz"),0);
+  assert.equal(forecast().shortages.get("Arroz"),1);
+  assert.equal(state.stock.Arroz,2);
+  state.ready[tue+"-1"]={used:["Arroz"]};
+  state.stock.Arroz--;
+  assert.equal(forecast().meals.get(wed+"-4").get("Arroz"),1);
+  assert.equal(forecast().shortages.get("Arroz"),1);
 });

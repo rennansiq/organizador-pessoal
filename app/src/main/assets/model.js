@@ -61,8 +61,12 @@ const ingredients = {
 function recipeBook(state) {
   return { ...recipes, ...state.customRecipes };
 }
+function courseArchivedAt(state, courseId, date) {
+  const course=state.courses.find(c=>c.id===courseId);
+  return Boolean(course?.archivedOn && date>=course.archivedOn);
+}
 function academicEvents(state, start) {
-  const events = [...state.events];
+  const events = state.events.filter(e=>!state.checks["evento:"+e.id+"/"+e.date] && !courseArchivedAt(state,e.course,e.date));
   for (const task of state.tasks) {
     if (task.cat !== "Faculdade") continue;
     const kind =
@@ -96,7 +100,7 @@ function suggestedQuantity(state, item, start) {
   if ((!standard && !customUsed) || item.manual) return item.qty;
   let total = 0;
   for (let day = 0; day < 7; day++) {
-    for (let slot = 0; slot < 4; slot++) {
+    for (const slot of mealSlots(state,shift(start,day))) {
       const meal = mealAt(state, shift(start, day), slot);
       const custom = state.customRecipes?.[meal.name]?.amounts?.[item.name];
       total +=
@@ -148,6 +152,14 @@ function upcoming(events, s) {
     .filter((e) => e.date >= s && e.date <= shift(s, 5))
     .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 }
+function mealSlots(state, date) {
+  const prefix=weekday(date)+"-";
+  const slots=new Set([0,1,2,3]);
+  for(const key of Object.keys(state.menu)){
+    if(key.startsWith(prefix))slots.add(Number(key.slice(prefix.length)));
+  }
+  return [...slots].filter(i=>state.menu[prefix+i]!==null);
+}
 function mealAt(state, s, i) {
   const override = state.menu[weekday(s) + "-" + i];
   if (override) return override;
@@ -164,17 +176,33 @@ function mealAt(state, s, i) {
             ],
   };
 }
-function deficits(state, s) {
-  const need = {};
-  for (const date of [s, shift(s, 1)])
-    for (let i = 0; i < 4; i++) {
-      if (state.ready[date + "-" + i]) continue;
-      for (const part of recipeBook(state)[mealAt(state, date, i).name].parts)
-        need[part] = (need[part] || 0) + 1;
+// Forecast from today's actual stock. Each pending meal uses one portion of each base.
+function portionForecast(state, first, last = first, today = localDate()) {
+  const remaining = new Map(Object.entries(state.stock));
+  const meals = new Map();
+  const shortages = new Map();
+  const recipes = recipeBook(state);
+  const start = first < today ? first : today;
+  for (let date = start; date <= last; date = shift(date, 1)) {
+    const slots = mealSlots(state, date).sort((a,b) =>
+      mealAt(state,date,a).time.localeCompare(mealAt(state,date,b).time) || a-b);
+    for (const slot of slots) {
+      const key = date + "-" + slot;
+      if (state.ready[key]) continue; // Already debited from actual stock.
+      const balances = new Map();
+      for (const part of recipes[mealAt(state,date,slot).name].parts) {
+        const before = remaining.get(part) || 0;
+        balances.set(part, before);
+        if (before > 0) remaining.set(part, before - 1);
+        else if (date >= first) shortages.set(part, (shortages.get(part) || 0) + 1);
+      }
+      if (date >= first) meals.set(key, balances);
     }
-  return Object.entries(need)
-    .map(([p, n]) => [p, Math.max(0, n - (state.stock[p] || 0))])
-    .filter(([, n]) => n > 0);
+  }
+  return { meals, shortages };
+}
+function deficits(state, first, today = localDate()) {
+  return [...portionForecast(state, first, shift(first,1), today).shortages];
 }
 function initial() {
   return {
@@ -204,6 +232,7 @@ if (typeof module !== "undefined")
     taskTime,
     upcoming,
     deficits,
+    portionForecast,
     shift,
     monday,
     mealAt,

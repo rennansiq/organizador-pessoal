@@ -476,3 +476,28 @@ textarea {
 #dayCelebration{position:fixed;z-index:5;bottom:82px;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;background:#172015;border:1px solid var(--lime);border-radius:18px;padding:14px 20px;box-shadow:0 6px 30px #0009;pointer-events:none}
 #dayCelebration strong,#dayCelebration span{display:block}
 #dayCelebration strong{color:var(--lime);font-size:1.2rem}
+
+.editRemove{margin-inline-start:auto;justify-self:end;display:inline-flex;align-items:center;gap:4px}
+.row>span.editRemove{flex:none;min-width:0}
+.editRemove button{min-width:42px;min-height:44px;padding:6px;color:var(--cyan)}
+.editRemove button:last-child{color:var(--pink);font-size:1.45rem}
+.taskLine{grid-template-columns:36px 25px minmax(0,1fr) auto}
+
+.prepStatus{display:block;margin:.25rem 0}
+.prepStatus.available{color:#90f58a}
+.prepStatus.missing{color:#ff9494}
+.shopLine{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px}
+.shopToggle{background:transparent;border:0;text-align:left;padding-inline:0;overflow-wrap:anywhere}
+.shopMoves{display:flex;gap:5px;margin-top:4px}
+
+.shoppingGroup + .shoppingGroup{margin-top:20px}
+.shoppingGroup > header{margin-bottom:0}
+.shoppingGroup > header h3{margin:0}
+.shoppingGroup > header + .panel{padding-top:0}
+.mealDays{display:flex;flex-wrap:wrap;gap:4px 12px;border:1px solid var(--line);border-radius:10px}
+.mealDays label{margin:0;padding:7px 0}
+
+.pageEdit{margin-inline-start:auto}
+
+#stockUndo{position:fixed;bottom:85px;left:50%;transform:translateX(-50%);width:max-content;max-width:92%;display:flex;gap:12px;align-items:center;z-index:5;padding:10px 14px;border:1px solid var(--lime);border-radius:14px;background:#182016;color:white}
+#stockUndo button{color:var(--lime)}
