@@ -175,7 +175,7 @@ function modal(title, html, submit) {
   };
   if (!dialog.open) dialog.showModal();
 }
-function taskForm(id) {
+function taskForm(id, occurrenceKey) {
   const t = lookup(state.tasks, id) || {
     id: uid(),
     name: "",
@@ -246,6 +246,7 @@ function taskForm(id) {
           if (f.get("t" + i) && !form.elements["t" + i].dataset.inherited)
             times[i] = f.get("t" + i);
         });
+      if(t.repeat!==repeat || (repeat==="weekly" && ds.slice().sort().join()!==t.days.slice().sort().join()))delete t.deferred;
       Object.assign(t, {
         name: f.get("name").trim(),
         academicKind:
@@ -282,6 +283,27 @@ function taskForm(id) {
       .insertAdjacentHTML("afterbegin", icon(glyph));
   }
   form.querySelector(".actions .primary").textContent = "Salvar tarefa";
+  if(id){
+    const viewDate=["Hoje","Tarefas diárias","Tarefas"].includes(page)?localDate():date;
+    let target=t.repeat==="once"?t.date:viewDate;
+    let origin=occurrenceKey?.slice(t.id.length+1);
+    if(!origin){
+      // Seven days cover a weekly cycle; skipped dates may extend it.
+      const limit=7*(1+Object.keys(t.deferred||{}).length);
+      for(let n=0;n<=limit;n++){
+        origin=taskOccurrences(t,target)[0];
+        if(origin || t.repeat==="once")break;
+        target=shift(target,1);
+      }
+    }
+    if(origin && taskOccurrences(t,target).includes(origin) && !state.checks[t.id+"/"+origin]){
+      const action=document.createElement("button");
+      action.type="button";
+      action.textContent="Adiar para "+(target===localDate()?"amanhã · ":"")+pretty(shift(target,1));
+      action.onclick=()=>{postponeTask(t,origin,target);save();dialog.close()};
+      form.querySelector(".actions").prepend(action);
+    }
+  }
   for (const input of form.querySelectorAll("#dayRows input[type=time]")) {
     if (!input.value) {
       input.value = t.time;
@@ -402,7 +424,7 @@ function week() {
 function dayActivities(s){
   const activities=[];
   for(const t of state.tasks){
-    if(occurs(t,s))activities.push({time:taskTime(t,s),cat:t.cat,name:t.name,detail:t.cat,key:t.id+"/"+s,edit:t.id});
+    for(const origin of taskOccurrences(t,s))activities.push({time:taskTime(t,origin),cat:t.cat,name:t.name,detail:origin===s?t.cat:t.cat+" · Adiada de "+pretty(origin),key:t.id+"/"+origin,edit:t.id});
   }
   for(const c of state.courses){
     if(s<c.start||s>c.end||(c.archivedOn && s>=c.archivedOn))continue;
@@ -1039,7 +1061,7 @@ function render() {
       (editingPage ? button("Editar nome", "profileName") : "") +
       "<article><h2>" +
       esc(state.profileName || "Meu perfil") +
-      "</h2><p>Organizador pessoal · versão 1.4</p></article>";
+      "</h2><p>Organizador pessoal · versão 1.5</p></article>";
   } else if (page === "Tarefas") {
     body = taskLibrary();
   } else if (page === "Faculdade") body = college();
@@ -1132,7 +1154,7 @@ document.addEventListener("click", (e) => {
       render();
       break;
     case "task":
-      taskForm(a);
+      taskForm(a,b.closest("[data-activity]")?.dataset.activity);
       break;
     case "archiveCourse": {
       const course=lookup(state.courses,a);
@@ -1163,7 +1185,7 @@ document.addEventListener("click", (e) => {
       toggleActivity(a);
       document.querySelector("#dayCelebration")?.remove();
       const today=localDate(),activities=dayActivities(today);
-      if(state.checks[a] && a.endsWith("/"+today) && activities.length && activities.every(x=>state.checks[x.key])){
+      if(state.checks[a] && activities.some(x=>x.key===a) && activities.length && activities.every(x=>state.checks[x.key])){
         const toast=document.createElement("aside");toast.id="dayCelebration";toast.setAttribute("role","status");
         toast.innerHTML="<strong>✓ Parabéns!</strong><span>Você concluiu todas as atividades de hoje.</span>";
         document.body.append(toast);setTimeout(()=>toast.remove(),5500);

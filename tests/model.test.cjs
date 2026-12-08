@@ -76,3 +76,17 @@ test("previsão distribui as porções por dia e horário sem alterar o estoque"
   assert.equal(forecast().meals.get(wed+"-4").get("Arroz"),1);
   assert.equal(forecast().shortages.get("Arroz"),1);
 });
+
+test("adiar mantém horário, rotina e ocorrências distintas no mesmo dia",()=>{
+  const {postponeTask,taskOccurrences,taskTime}=require("../app/src/main/assets/model.js");
+  const t={repeat:"daily",time:"09:00",times:{2:"12:00"}};
+  postponeTask(t,"2026-12-08","2026-12-08");
+  assert.deepEqual(taskOccurrences(t,"2026-12-08"),[]);
+  assert.deepEqual(taskOccurrences(t,"2026-12-09"),["2026-12-08","2026-12-09"]);
+  assert.equal(taskTime(t,"2026-12-08"),"12:00");
+  postponeTask(t,"2026-12-08","2026-12-09");
+  assert.deepEqual(taskOccurrences(t,"2026-12-09"),["2026-12-09"]);
+  const single={repeat:"once",date:"2026-12-31"};
+  postponeTask(single,single.date,single.date);
+  assert.equal(single.date,"2027-01-01");
+});

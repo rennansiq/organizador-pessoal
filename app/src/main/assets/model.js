@@ -79,12 +79,13 @@ function academicEvents(state, start) {
     if (kind === "Tarefa") continue;
     for (let i = 0; i <= 5; i++) {
       const date = shift(start, i);
-      if (occurs(task, date) && !state.checks[task.id + "/" + date])
+      for (const origin of taskOccurrences(task,date))
+        if (!state.checks[task.id + "/" + origin])
         events.push({
           name: task.name,
           kind,
           date,
-          time: taskTime(task, date),
+          time: taskTime(task, origin),
         });
     }
   }
@@ -143,6 +144,18 @@ function occurs(t, s) {
   return t.repeat === "once"
     ? t.date === s
     : t.repeat === "daily" || t.days.includes(weekday(s));
+}
+function taskOccurrences(task, date) {
+  const moved = task.deferred || {};
+  const origins = Object.keys(moved).filter(origin => moved[origin] === date);
+  if (occurs(task, date) && !moved[date]) origins.push(date);
+  return origins;
+}
+function postponeTask(task, origin, date) {
+  if (!taskOccurrences(task,date).includes(origin)) return;
+  const next = shift(date,1);
+  if (task.repeat === "once") task.date=next;
+  else task.deferred={...task.deferred,[origin]:next};
 }
 function taskTime(t, s) {
   return t.times[weekday(s)] || t.time;
@@ -225,6 +238,7 @@ function initial() {
 }
 if (typeof module !== "undefined")
   module.exports = {
+    postponeTask, taskOccurrences,
     academicEvents,
     suggestedQuantity,
     initial,
