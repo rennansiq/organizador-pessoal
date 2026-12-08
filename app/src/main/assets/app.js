@@ -437,7 +437,7 @@ function dayActivities(s){
   }
   return activities;
 }
-function agenda(s, filter = "", daily = false, preview = false) {
+function agenda(s, filter = "", groupByCategory = false, preview = false) {
   const rows=dayActivities(s).filter(x=>!filter||x.cat===filter).map(x=>{
     const done=!!state.checks[x.key];
     const edit=x.edit ? editRemove(x.name,x.edit,"task","deleteTask"):"";
@@ -445,7 +445,7 @@ function agenda(s, filter = "", daily = false, preview = false) {
   });
   rows.sort(
     (a, b) =>
-      a[4] - b[4] || (daily ? a[1].localeCompare(b[1]) : 0) || a[0].localeCompare(b[0]),
+      a[4] - b[4] || (groupByCategory ? a[1].localeCompare(b[1]) : 0) || a[0].localeCompare(b[0]),
   );
   if (preview)
     return (
@@ -471,7 +471,7 @@ function agenda(s, filter = "", daily = false, preview = false) {
         if (completed && !showingDone) {
           showingDone = true;
           title = "<h2>Concluídas</h2>";
-        } else if (!completed && daily && cat !== group) {
+        } else if (!completed && groupByCategory && cat !== group) {
           group = cat;
           title = "<h2>" + esc(cat) + "</h2>";
         }
@@ -1088,7 +1088,7 @@ function render() {
       agenda(
         isToday ? localDate() : date,
         cats.includes(page) ? page : "",
-        page === "Tarefas diárias",
+        page === "Tarefas diárias" || page === "Semana",
       ) +
       button("+ Nova tarefa", "task", "", "primary");
   }
