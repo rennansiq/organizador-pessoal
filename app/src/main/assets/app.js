@@ -5,6 +5,7 @@ const root = document.querySelector("#root"),
 const storage = window.DeviceStore;
 const saved = storage ? storage.read() : localStorage.getItem("organizador");
 let state = saved ? JSON.parse(saved) : initial();
+state.goals2027 ??= [];
 let page = "Início",
   date = localDate(),
   period = "Mês",
@@ -1006,6 +1007,20 @@ function taskSchedule(t) {
     (names.length === 7 ? "Todos os dias" : names.join(", ")) + " · " + time
   ).join(" / ");
 }
+function goalsSection() {
+  const goals = state.goals2027;
+  const rows = goals.map(goal => {
+    const check = '<button type="button" class="goalCheck" data-act="toggleGoal" data-arg="' +
+      esc(goal.id) + '" aria-pressed="' + goal.done + '"><span aria-hidden="true">' +
+      (goal.done ? "✓" : "○") + '</span> ' + esc(goal.name) + '</button>';
+    return '<div class="goalRow">' + check + editRemove(goal.name, goal.id, "goalForm", "removeGoal") + '</div>';
+  }).join("");
+  const completed = goals.filter(goal => goal.done).length;
+  return '<article><h2>Metas para 2027</h2><p>' +
+    (goals.length ? completed + " de " + goals.length + " concluídas" : "Nenhuma meta adicionada.") +
+    '</p>' + button("Adicionar meta", "goalForm", "", "primary") + rows + '</article>';
+}
+
 function editRemove(name, id, editAction, removeAction) {
   if (!editingPage) return "";
   return `<span class="editRemove"><button type="button" data-act="${editAction}" data-arg="${esc(id)}" aria-label="Editar ${esc(name)}">${icon("name")}</button><button type="button" data-act="${removeAction}" data-arg="${esc(id)}" aria-label="Excluir ${esc(name)}">×</button></span>`;
@@ -1061,7 +1076,7 @@ function render() {
       (editingPage ? button("Editar nome", "profileName") : "") +
       "<article><h2>" +
       esc(state.profileName || "Meu perfil") +
-      "</h2><p>Organizador pessoal · versão 1.5</p></article>";
+      "</h2><p>Organizador pessoal · versão 1.7</p></article>" + goalsSection();
   } else if (page === "Tarefas") {
     body = taskLibrary();
   } else if (page === "Faculdade") body = college();
@@ -1119,6 +1134,33 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   const a = b.dataset.arg;
   switch (b.dataset.act) {
+    case "goalForm": {
+      const goal = lookup(state.goals2027, a);
+      modal(goal ? "Editar meta" : "Nova meta para 2027",
+        field("Minha meta", "name", "text", goal?.name || "", 'required maxlength="160" pattern=".*\\S.*"'),
+        f => {
+          const name = f.get("name").trim();
+          if (!name) return false;
+          if (goal) goal.name = name;
+          else state.goals2027.push({ id: uid(), name, done: false });
+        });
+      break;
+    }
+    case "toggleGoal": {
+      const goal = lookup(state.goals2027, a);
+      if (goal) {
+        goal.done = !goal.done;
+        save();
+      }
+      break;
+    }
+    case "removeGoal": {
+      const goal = lookup(state.goals2027, a);
+      if (goal) confirmRemoval("Excluir meta?", goal.name, () => {
+        state.goals2027 = state.goals2027.filter(item => item.id !== a);
+      });
+      break;
+    }
     case "profileName":
       modal(
         "Nome do perfil",

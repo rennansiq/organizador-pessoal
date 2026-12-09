@@ -501,3 +501,7 @@ textarea {
 
 #stockUndo{position:fixed;bottom:85px;left:50%;transform:translateX(-50%);width:max-content;max-width:92%;display:flex;gap:12px;align-items:center;z-index:5;padding:10px 14px;border:1px solid var(--lime);border-radius:14px;background:#182016;color:white}
 #stockUndo button{color:var(--lime)}
+
+.goalRow { display: flex; align-items: center; gap: .5rem; margin-top: .65rem; }
+.goalCheck { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.goalCheck[aria-pressed="true"] { color: #baff32; }
