@@ -1076,7 +1076,7 @@ function render() {
       (editingPage ? button("Editar nome", "profileName") : "") +
       "<article><h2>" +
       esc(state.profileName || "Meu perfil") +
-      "</h2><p>Organizador pessoal · versão 1.7</p></article>" + goalsSection();
+      "</h2><p>Organizador pessoal · versão 1.8</p></article>" + goalsSection();
   } else if (page === "Tarefas") {
     body = taskLibrary();
   } else if (page === "Faculdade") body = college();

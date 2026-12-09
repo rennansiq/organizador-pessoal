@@ -505,3 +505,5 @@ textarea {
 .goalRow { display: flex; align-items: center; gap: .5rem; margin-top: .65rem; }
 .goalCheck { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .goalCheck[aria-pressed="true"] { color: #baff32; }
+
+.shopToggle .done { text-decoration-color: #ff5368; text-decoration-thickness: 2px; }
