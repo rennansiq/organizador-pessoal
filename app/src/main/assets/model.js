@@ -58,6 +58,104 @@ const ingredients = {
   "Macarrão ao molho": { Macarrão: 80, Tomate: 2, Cebola: 0.25 },
   "Omelete com legumes": { Ovos: 2, Cenoura: 0.5, Cebola: 0.15 },
 };
+const weeklySnacks = {
+  "Pão-pizza": {
+    ingredients: {
+      Ovos: [4, "un"],
+      "Queijo cottage": [200, "g"],
+      Tomate: [1, "un", "picado"],
+      Mussarela: "1 xícara de queijo ralado (minas ou mussarela)",
+      "Farinha de aveia": [6, "colheres de sopa"],
+      "Milho cozido": [4, "colheres de sopa"],
+      Sal: "a gosto",
+      Orégano: "a gosto",
+      "Pimenta calabresa": "a gosto",
+      Fermento: [1, "colheres de chá", "químico"],
+    },
+    steps: "Misture bem os ovos com o cottage para suavizar o gosto de ovo. Acrescente o tomate picado, o queijo ralado, a farinha de aveia, o milho e os temperos. Incorpore o fermento químico por último. Distribua em formas de cupcake e asse em forno preaquecido por 20 a 25 minutos, até firmar."
+  },
+  "Bolinho de cenoura com chocolate": {
+    ingredients: {
+      Ovos: [4, "un"],
+      Azeite: "¼ de xícara",
+      Cenoura: [3, "un", "médias, cerca de 100 g cada"],
+      Mel: [2, "colheres de sopa"],
+      "Farinha de aveia": [6, "colheres de sopa"],
+      Fermento: [1, "colheres de chá", "químico"],
+      Chocolate: "1 quadradinho por forminha",
+    },
+    steps: "Bata os ovos, o azeite, as cenouras e o mel no liquidificador até a mistura ficar homogênea. Acrescente a farinha de aveia e bata novamente. A massa fica bem espessa. Desligue o liquidificador e misture o fermento à mão. Distribua em formas de cupcake, coloque um quadradinho de chocolate em cada uma e asse até o centro ficar firme."
+  },
+  "Torrada de carne moída": {
+    ingredients: {
+      "Carne moída": [500, "g", "patinho moído"],
+      "Pão de forma": [9, "fatias"],
+      Mussarela: [9, "fatias"],
+      Sal: "ou outros temperos a gosto",
+    },
+    steps: "Para 9 toasts, refogue o patinho moído com temperos a gosto até ficar cozido e sequinho. Distribua de 40 a 50 g de carne pronta em cada fatia de pão. Cubra cada uma com uma fatia de mussarela e aqueça até o queijo derreter."
+  },
+  "Hambúrguer de frango": {
+    ingredients: {Frango:"", Limão:"½", Sal:"", Páprica:"", "Pimenta calabresa":"", Chimichurri:"", "Pão de hambúrguer":"para servir"},
+    steps: "Triture o frango em pequenas porções. Misture o limão e os temperos, modele os hambúrgueres e separe-os para congelar. Na hora de servir, grelhe até cozinhar completamente por dentro e monte no pão."
+  }
+};
+for (const [name, snack] of Object.entries(weeklySnacks)) {
+  recipes[name] = {steps: snack.steps, parts: [], fresh: "Preparar ou aquecer"};
+}
+function ingredientKey(name) {
+  return name.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/^ovo$/, "ovos");
+}
+function formatAmount(quantity, unit) {
+  const label = quantity === 1 ? unit.replace(/^colheres/, "colher").replace(/^quadradinhos$/, "quadradinho") : unit;
+  return quantity.toLocaleString("pt-BR", {maximumFractionDigits: 10}) + " " + label;
+}
+function portionDescription(portion) {
+  if (!Array.isArray(portion)) return portion;
+  const [quantity, unit, note] = portion;
+  return [formatAmount(quantity, unit), note].filter(Boolean).join(" · ");
+}
+function snackRequirements(snacks) {
+  const totals = new Map();
+  for (const [recipe, snack] of Object.entries(snacks)) {
+    for (const [name, portion] of Object.entries(snack.ingredients)) {
+      const key = ingredientKey(name);
+      if (!totals.has(key)) totals.set(key, {name, amounts: new Map(), uses: []});
+      const entry = totals.get(key);
+      if (Array.isArray(portion)) {
+        const [quantity, unit] = portion;
+        entry.amounts.set(unit, (entry.amounts.get(unit) || 0) + quantity);
+      }
+      entry.uses.push({recipe, description: portionDescription(portion)});
+    }
+  }
+  return totals;
+}
+const snackTotals = snackRequirements(weeklySnacks);
+function purchasePlan(item) {
+  const need = snackTotals.get(ingredientKey(item.name));
+  const unit = item.unit.trim();
+  const normalized = unit.toLowerCase().replace(/^(unid|unidade|unidades|und|un)\.?$/, "un");
+  const have = Number(item.have || 0);
+  let target = need?.amounts.get(normalized);
+  if (normalized === "kg" && need?.amounts.has("g")) target = need.amounts.get("g") / 1000;
+  // Older snack imports used the default "un" even for ingredients measured by weight.
+  if (normalized === "un" && !have && !target && need?.amounts.size === 1) {
+    const [measure, quantity] = need.amounts.entries().next().value;
+    return {unit: measure, remaining: quantity};
+  }
+  return {unit, remaining: target ? Math.max(0, Number((target - have).toFixed(10))) : 0};
+}
+function recordPurchase(item, amount) {
+  if (!item.checked || !Number.isFinite(amount) || amount <= 0) return false;
+  const plan = purchasePlan(item);
+  item.unit = plan.unit;
+  item.have = Number((Number(item.have || 0) + amount).toFixed(10));
+  item.checked = purchasePlan(item).remaining > 0;
+  delete item.snackNote;
+  return true;
+}
 function recipeBook(state) {
   return { ...recipes, ...state.customRecipes };
 }
@@ -238,6 +336,7 @@ function initial() {
 }
 if (typeof module !== "undefined")
   module.exports = {
+    purchasePlan, recordPurchase, snackTotals,
     postponeTask, taskOccurrences,
     academicEvents,
     suggestedQuantity,

@@ -2,6 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   initial,
+  recordPurchase,
+  purchasePlan,
+  snackTotals,
   occurs,
   taskTime,
   upcoming,
@@ -89,4 +92,39 @@ test("adiar mantém horário, rotina e ocorrências distintas no mesmo dia",()=>
   const single={repeat:"once",date:"2026-12-31"};
   postponeTask(single,single.date,single.date);
   assert.equal(single.date,"2027-01-01");
+});
+
+test("compras somam os ovos dos dois lanches e descontam compras parciais", () => {
+  const eggs = {name: "Ovos", checked: true, unit: "un", have: 0};
+  assert.equal(purchasePlan(eggs).remaining, 8);
+  assert.equal(recordPurchase(eggs, 0), false);
+  assert.equal(recordPurchase(eggs, 5), true);
+  assert.equal(eggs.have, 5);
+  assert.equal(eggs.checked, true);
+  assert.equal(purchasePlan(eggs).remaining, 3);
+  recordPurchase(eggs, 7);
+  assert.equal(eggs.have, 12);
+  assert.equal(eggs.checked, false);
+  assert.equal(recordPurchase(eggs, 7), false);
+});
+
+test("ingredientes dos lanches usam medidas compatíveis e respeitam o estoque", () => {
+  const flour = {name: "Farinha de aveia", checked: true, unit: "un", have: 0};
+  assert.deepEqual(purchasePlan(flour), {unit: "colheres de sopa", remaining: 12});
+  recordPurchase(flour, 6);
+  assert.equal(purchasePlan(flour).remaining, 6);
+  const meat = {name: "Carne moída", checked: true, unit: "kg", have: 0.2};
+  assert.equal(purchasePlan(meat).remaining, 0.3);
+  recordPurchase(meat, 0.3);
+  assert.equal(meat.have, 0.5);
+  assert.equal(meat.checked, false);
+});
+
+test("lanches distinguem as fatias do toast do queijo ralado e do chocolate por forma", () => {
+  const plan = name => purchasePlan({name, unit: "un", have: 0});
+  assert.deepEqual(plan("Pão de forma"), {unit: "fatias", remaining: 9});
+  assert.deepEqual(plan("Mussarela"), {unit: "fatias", remaining: 9});
+  assert.ok(snackTotals.get("mussarela").uses.some(use => use.description.includes("1 xícara")));
+  assert.equal(plan("Fermento").remaining, 2);
+  assert.equal(snackTotals.get("chocolate").uses[0].description, "1 quadradinho por forminha");
 });

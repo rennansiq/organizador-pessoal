@@ -507,3 +507,63 @@ textarea {
 .goalCheck[aria-pressed="true"] { color: #baff32; }
 
 .shopToggle .done { text-decoration-color: #ff5368; text-decoration-thickness: 2px; }
+
+.marketFilters {
+  display: flex;
+  overflow-x: auto;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  gap: 8px;
+  padding: 10px 0;
+  background: #101310;
+  scrollbar-width: thin;
+}
+.marketFilters button { flex: none; min-height: 44px; }
+.marketFilters button:active, .snackCard button:active { transform: scale(.96); }
+.snackBook, .snackCard { margin: 10px 0; padding: 0 12px; border: 1px solid #46534b; border-radius: 14px; }
+.snackBook > summary, .snackCard > summary { padding: 14px 0; font-weight: 700; cursor: pointer; color: #baff32; }
+.snackCard ul { padding: 0; margin: 0; }
+.snackCard li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid #354139; }
+.snackCard small { display: block; color: #bfd0c4; }
+.snackCard button { flex: none; min-height: 44px; }
+
+.marketRow small { display: block; overflow-wrap: anywhere; }
+.marketRow .toBuy { color: var(--lime); font-weight: 700; margin-top: 4px; }
+.marketRow .shopLine > * { overflow-wrap: anywhere; min-width: 0; }
+.marketRow .shopLine b { max-width: 26vw; font-size: .9rem; }
+.purchaseLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.purchaseLine > :first-child, .snackCard li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.buyControls {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 6px;
+}
+.buyControls label {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  margin: 0;
+  width: clamp(3.6rem, 16vw, 5rem);
+}
+.buyControls label > input[type="number"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 3px;
+  text-align: center;
+  appearance: textfield;
+}
+.buyControls input::-webkit-inner-spin-button { appearance: none; }
+.buyControls small { text-align: center; overflow-wrap: anywhere; line-height: 1.15; }
+.buyControls button { padding: 0 10px; }
+.buyControls button, .buyControls label > input[type="number"] { height: 44px; }

@@ -768,8 +768,8 @@ function itemForm(id) {
         "Já tenho em casa",
         "have",
         "number",
-        item.have || 0,
-        'min="0" step="any" required',
+        item.have ?? (item.checked || !id ? 0 : ""),
+        'min="0" step="any" placeholder="Em casa"',
       ) +
       field("Unidade", "unit", "text", item.unit, "required") +
       (id ? '<div class="shopMoves"><button type="button" name="up">↑ Subir</button><button type="button" name="down">↓ Descer</button><output name="rank"></output></div>' : ""),
@@ -777,10 +777,11 @@ function itemForm(id) {
       const normalize=value=>value.trim().replace(/\s+/g," ").toLocaleLowerCase("pt-BR");
       const duplicate=state.items.find(other=>other.id!==item.id && normalize(other.name)===normalize(f.get("name")) && normalize(other.unit)===normalize(f.get("unit")));
       if(duplicate){
-        const amount=Number(f.get("have"));
+        const amount=f.get("have")==="" ? null : Number(f.get("have"));
         modal("Item já cadastrado","<p>"+esc(duplicate.name)+" já está na lista. Atualizar o estoque de "+esc((duplicate.have||0)+" "+duplicate.unit)+" para "+esc(amount+" "+duplicate.unit)+"?</p>",()=>{
           duplicate.have=amount;
-          if(amount>0)duplicate.checked=false;
+          duplicate.checked = amount === 0 || (amount !== null && purchasePlan(duplicate).remaining > 0);
+          purchaseDrafts.delete(duplicate.id);
         });
         form.querySelector(".primary").textContent="Atualizar estoque";
         return false;
@@ -788,10 +789,12 @@ function itemForm(id) {
       Object.assign(item, {
         name: f.get("name").trim(),
         group: f.get("group") || "",
-        checked: Number(f.get("have")) > 0 ? false : item.checked,
-        have: Number(f.get("have")),
+        checked: f.get("have") !== "" && Number(f.get("have")) === 0,
+        have: f.get("have") === "" ? null : Number(f.get("have")),
         unit: f.get("unit"),
       });
+      purchaseDrafts.delete(item.id);
+      if (item.have > 0 && purchasePlan(item).remaining) item.checked = true;
       if (!id) state.items.push(item);
       else {
         const ordered=peers(item.group);
@@ -814,19 +817,135 @@ function itemForm(id) {
     sync();
   }
 }
-function shoppingGroup(group) {
-  const items=state.items.filter(item=>(item.group||"")===group.id);
-  if(!items.length && !group.id)return "";
-  const controls=group.id?editRemove(group.name,group.id,"shopCategory","removeShopCategory"):"";
-  return '<section class="shoppingGroup"><header class="row"><h3>'+esc(group.name)+'</h3>'+controls+'</header>'+items.map(item=>{
-    return '<div class="panel"><div class="shopLine"><button class="shopToggle" data-act="itemCheck" data-arg="'+esc(item.id)+'" aria-pressed="'+!!item.checked+'">'+(item.checked?'✓':'○')+' <span class="'+(item.checked?'done':'')+'">'+esc(item.name)+'</span></button><b>'+esc(Number(item.have ?? 0).toLocaleString("pt-BR",{maximumFractionDigits:20})+" "+item.unit)+'</b>'+
-      editRemove(item.name,item.id,"item","removeItem")+'</div></div>';
-  }).join("")+"</section>";
+const pantryGroups = {
+  Despensa: "Feijão|Macarrão|Óleo|Arroz|Pasta de amendoim|Azeite|Mel|Sal|Açúcar|Farinha de trigo|Fermento|Farofa|Café|Batata palha|Ketchup|Maionese|Molho de tomate|Mostarda|Bolacha|Pão de forma|Bolacha de maisena|Toddy|Leite em pó|Aveia|Granola|Doce de leite",
+  Hortifruti: "Batata-doce|Cebola|Alho|Batata|Maçã|Banana|Laranja|Limão|Vegetais",
+  "Frios e laticínios": "Cream cheese|Margarina|Leite|Iogurte|Creme de leite|Presunto|Mussarela",
+  "Carnes e ovos": "Ovos|Frango|Sobrecoxa|Atum|Nuggets|Linguiça|Frango para estrogonofe|Calabresa|Lombo|Peixe",
+  "Casa e limpeza": "Papel toalha|Coador|Amaciante|Veja|Detergente|Bucha|Bombril|Desinfetante|Saco de lixo|Água sanitária|Sabão em pó|Vassoura|Rodo",
+  Higiene: "Sabonete|Sabonete líquido|Papel higiênico|Pasta de dente|Escova de dente|Fio dental|Desodorante|Gillette|Shampoo",
+  Piscina: "Cloro|pH Perfeito|Clarificante",
+};
+const missingItems = new Set("Margarina|Papel toalha|Coador|Cebola|Veja|Detergente|Bucha|Sabonete|Saco de lixo|Sabão em pó|Papel higiênico|Banana|Ovos|Cloro|pH Perfeito|Clarificante".split("|"));
+const snackGroupName = "Lanches da semana";
+const purchaseDrafts = new Map();
+function getSnackGroup() {
+  let group = state.shoppingCategories.find(g => g.name === snackGroupName);
+  if (!group) {
+    group = {id: uid(), name: snackGroupName};
+    state.shoppingCategories.push(group);
+  }
+  return group;
+}
+function importPantry() {
+  if (state.pantryImported) return;
+  const pantry = new Set(Object.values(pantryGroups).flatMap(names => names.split("|")).map(ingredientKey));
+  const extras = [...snackTotals.values()].map(entry => entry.name).filter(name => !pantry.has(ingredientKey(name)));
+  for (const [name, names] of Object.entries({...pantryGroups, [snackGroupName]: extras.join("|")})) {
+    let group = state.shoppingCategories.find(g => ingredientKey(g.name) === ingredientKey(name));
+    for (const label of names.split("|")) {
+      let item = snackItem(label);
+      if (!item) {
+        if (!group) {
+          group = {id: uid(), name};
+          state.shoppingCategories.push(group);
+        }
+        item = {id: uid(), name: label, group: group.id, unit: "un"};
+        state.items.push(item);
+      }
+      if (item.have > 0) {
+        if (purchasePlan(item).remaining) item.checked = true;
+        continue;
+      }
+      if (item.checked) continue;
+      item.checked = missingItems.has(label) || name === snackGroupName;
+      item.have = item.checked ? 0 : null;
+    }
+  }
+  state.pantryImported = true;
+}
+function snackItem(name) {
+  return state.items.find(item => ingredientKey(item.name) === ingredientKey(name));
+}
+function purchaseControls(item) {
+  const {unit, remaining} = purchasePlan(item);
+  const value = purchaseDrafts.get(item.id) ?? (remaining || 1);
+  return `<div class="buyControls">
+    <label><input type="number" inputmode="decimal" step="any" min="0" required
+      aria-label="Quantidade comprada de ${esc(item.name)} em ${esc(unit)}"
+      data-purchase="${esc(item.id)}" value="${esc(value)}"><small>${esc(unit)}</small></label>
+    ${button("Comprei", "bought", item.id, "primary")}</div>`;
+}
+function snackCards(showActions = true) {
+  return Object.entries(weeklySnacks).map(([name, snack]) => {
+    const lines = Object.entries(snack.ingredients).map(([label, portion]) => {
+      const item = snackItem(label);
+      const amount = portionDescription(portion);
+      const action = !showActions ? "" : item?.checked ? purchaseControls(item) :
+        button(item ? "Faltou" : "+ Comprar", "needSnack", label);
+      const plan = showActions && item?.checked ? purchasePlan(item) : null;
+      const total = plan?.remaining && Array.isArray(portion)
+        ? "Comprar ao todo: " + formatAmount(plan.remaining, plan.unit) : "";
+      return '<li><span>' + esc(label) + '<small>' + esc([amount, total].filter(Boolean).join(" · ")) + '</small></span>' + action + '</li>';
+    }).join("");
+    return '<details class="snackCard"><summary>' + esc(name) +
+      '</summary><ul>' + lines + '</ul><p>' + esc(snack.steps) + '</p></details>';
+  }).join("");
+}
+function marketRow(item, buying, showUses) {
+  const need = snackTotals.get(ingredientKey(item.name));
+  const plan = purchasePlan(item);
+  const uses = showUses && need ? need.uses.map(use =>
+    '<small>' + esc(use.recipe + (use.description ? " · " + use.description : "")) + '</small>'
+  ).join("") : "";
+  const target = item.checked && plan.remaining ? '<small class="toBuy">Comprar ' +
+    esc(formatAmount(plan.remaining, plan.unit)) + '</small>' : "";
+  const stock = item.have == null && !item.checked ? "Em casa" : formatAmount(Number(item.have || 0), plan.unit);
+  const title = buying ? '<strong>' + esc(item.name) + '</strong>' :
+    `<button class="shopToggle" data-act="itemCheck" data-arg="${esc(item.id)}" aria-pressed="${!!item.checked}">
+      ${item.checked ? "✓" : "○"} <span class="${item.checked ? "done" : ""}">${esc(item.name)}</span></button>`;
+  const actions = buying ? "" : '<b>' + esc(stock) + '</b>' + editRemove(item.name,item.id,"item","removeItem");
+  const line = item.checked
+    ? '<div class="purchaseLine">' + title + purchaseControls(item) + '</div>' +
+      (actions ? '<div class="row">' + actions + '</div>' : "")
+    : '<div class="shopLine">' + title + actions + '</div>';
+  return '<div class="panel marketRow">' + line + uses + target + '</div>';
+}
+function categoryView(items) {
+  const buying = market === "Compras";
+  const snackGroup = state.shoppingCategories.find(group => group.name === snackGroupName);
+  const snackItems = items.filter(item => snackTotals.has(ingredientKey(item.name)) ||
+    (snackGroup && item.group === snackGroup.id));
+  const groups = [...state.shoppingCategories, {id:"",name:"Sem categoria"}]
+    .filter(group => group !== snackGroup)
+    .map(group => ({...group, items:items.filter(item => (item.group || "") === group.id)}))
+    .filter(group => group.items.length || (!buying && group.id));
+  if (snackItems.length || !buying) groups.unshift({id:"snacks", name:snackGroupName, items:snackItems});
+  const selected = state.marketFilters?.[market];
+  const current = groups.find(g => g.id === selected || (g.id === "snacks" && snackGroup && selected === snackGroup.id)) || groups[0];
+  if (!current) return "";
+  const controls = groups.map(group => button(group.name + " · " + group.items.length,
+    "filterMarket", group.id, group === current ? "active" : "")).join("");
+  const snacks = current.id === "snacks";
+  const edit = !buying && current.id && !snacks ?
+    editRemove(current.name,current.id,"shopCategory","removeShopCategory") : "";
+  const recipes = snacks && !buying ?
+    '<details class="snackBook"><summary>Ver por receita</summary>' + snackCards(false) + '</details>' : "";
+  return '<div class="marketFilters">' + controls + '</div><section class="shoppingGroup">' +
+    '<header class="row"><h3>' + esc(current.name) + '</h3>' + edit + '</header>' + recipes +
+    current.items.map(item => marketRow(item, buying, snacks || buying)).join("") + '</section>';
+}
+function purchases() {
+  initShoppingCategories();
+  const pending = state.items.filter(item => item.checked);
+  return (state.pantryImported ? "" : button("Importar lista e lanches", "importPantry", "", "primary")) +
+    '<h2>' + (pending.length ? pending.length + (pending.length === 1 ? " item para comprar" : " itens para comprar") : "Tudo em dia") +
+    '</h2>' + button("+ Adicionar item", "item") + (pending.length ? categoryView(pending) : "");
 }
 function shopping() {
   initShoppingCategories();
-  return budget(localDate())+'<h2>Estoque em casa</h2>'+button("+ Adicionar categoria","shopCategory")+
-    [...state.shoppingCategories,{id:"",name:"Sem categoria"}].map(shoppingGroup).join("")+
+  return budget(localDate())+'<h2>Estoque em casa</h2><p>Toque no que acabou para enviar a Compras.</p>'+button("+ Adicionar categoria","shopCategory")+
+    categoryView(state.items)+
     '<div class="actions">'+button("+ Adicionar item","item","","primary")+button("Desmarcar itens","resetList")+'</div>';
 }
 function newRecipe() {
@@ -977,7 +1096,7 @@ function prep() {
   const needed=new Map(deficits(state,date));
   const stockNames=[...new Set([...Object.keys(prepSteps),...Object.keys(state.stock)])];
   const customNames=Object.keys(state.stock).filter(name=>!Object.prototype.hasOwnProperty.call(prepSteps,name));
-  const cookNames=[...new Set([...needed.keys(),...Object.keys(state.prepMethods||{}),...customNames])];
+  const cookNames=[...new Set([...needed.keys(),...Object.keys(state.prepMethods||{}),...customNames,...Object.keys(prepSteps)])];
   return '<h2>Porções disponíveis</h2>'+button("+ Adicionar preparo","newPrep","","primary")+
     stockNames.filter(name=>!state.hiddenStock?.includes(name)).map(name=>'<div class="panel row"><span>'+esc(name)+' · '+(state.stock[name]||0)+'</span>'+editRemove(name,name,"stock","deleteStock")+'</div>').join("")+
     '<h2>O que cozinhar</h2><p>Para '+esc(pretty(date))+' e o dia seguinte.</p>'+
@@ -985,9 +1104,9 @@ function prep() {
       const n=needed.get(name)||0;
       const method=state.prepMethods?.[name] ?? prepSteps[name];
       return '<article class="hero"><h3>'+esc(name)+'</h3>'+
-        (n?'<p>Faltam '+n+(n===1?' porção':' porções')+' para o cardápio.</p>':'')+
+        (n?'<p>'+(n===1?'Falta 1 porção':'Faltam '+n+' porções')+' para o cardápio.</p>':'<p>Disponível: '+(state.stock[name]||0)+'</p>')+
         (method?'<p style="white-space:pre-line">'+esc(method)+'</p>':'')+
-        '<div class="actions">'+button("Registrar preparo","stock",name)+
+        '<div class="actions">'+button("Registrar preparo","registerPrep",name)+
         editRemove(name,name,"prepMethod","deleteMethod")+'</div></article>';
     }).join("")||'<p>As porções disponíveis cobrem as bases das próximas refeições.</p>');
 }
@@ -1056,6 +1175,8 @@ function taskLibrary() {
     .map(cat => "<section><h2>"+esc(cat)+"</h2>"+groups.get(cat).map(taskCard).join("")+"</section>").join("") || '<p class="empty">Nenhuma tarefa cadastrada.</p>');
 }
 function render() {
+  const expanded = [...root.querySelectorAll(".snackBook, .snackCard")]
+    .filter(node => node.open).map(node => node.querySelector("summary").textContent.split(" · ")[0]);
   let body = "";
   if (page === "Início") {
     body = home();
@@ -1076,7 +1197,7 @@ function render() {
       (editingPage ? button("Editar nome", "profileName") : "") +
       "<article><h2>" +
       esc(state.profileName || "Meu perfil") +
-      "</h2><p>Organizador pessoal · versão 1.8</p></article>" + goalsSection();
+      "</h2><p>Organizador pessoal · versão 1.9</p></article>" + goalsSection();
   } else if (page === "Tarefas") {
     body = taskLibrary();
   } else if (page === "Faculdade") body = college();
@@ -1085,14 +1206,15 @@ function render() {
   else if (page === "Mercado")
     body =
       '<div class="tabs">' +
-      ["Lista", "Receitas", "Preparo da semana", "Tarefas"]
+      ["Lista", "Compras", "Receitas", "Preparo da semana", "Tarefas"]
         .map((p) => button(p, "market", p, market === p ? "active" : ""))
         .join("") +
       "</div>" +
       (market === "Lista"
         ? shopping()
+        : market === "Compras" ? purchases()
         : market === "Receitas"
-          ? menu()
+          ? '<details class="snackBook"><summary>Lanches da semana · 4 receitas</summary>' + snackCards() + '</details>' + menu()
           : market === "Preparo da semana" ? prep() : week() +
             agenda(date, "Mercado") +
             button("+ Tarefa de mercado", "task"));
@@ -1122,7 +1244,24 @@ function render() {
     "</header>" +
     body +
     navigation();
+  const active = root.querySelector(".marketFilters .active");
+  if (active) active.parentElement.scrollLeft = active.offsetLeft - (active.parentElement.clientWidth - active.offsetWidth) / 2;
+  for (const node of root.querySelectorAll(".snackBook, .snackCard")) {
+    node.open = expanded.includes(node.querySelector("summary").textContent.split(" · ")[0]);
+  }
 }
+document.addEventListener("input", (e) => {
+  const id = e.target.dataset.purchase;
+  if (!id) return;
+  e.target.setCustomValidity("");
+  purchaseDrafts.set(id, e.target.value);
+  for (const input of root.querySelectorAll("[data-purchase]")) {
+    if (input !== e.target && input.dataset.purchase === id) {
+      input.value = e.target.value;
+      input.setCustomValidity("");
+    }
+  }
+});
 document.addEventListener("change", (e) => {
   if (e.target.name === "focusDate" && e.target.value) {
     date = e.target.value;
@@ -1296,6 +1435,24 @@ document.addEventListener("click", (e) => {
       newPrep();
       break;
     case "togglePageEdit": editingPage=!editingPage;render();break;
+    case "filterMarket":
+      state.marketFilters ??= {};
+      state.marketFilters[market] = a;
+      save();
+      root.querySelector(".marketFilters")?.scrollIntoView({block:"nearest"});
+      break;
+    case "needSnack": {
+      initShoppingCategories();
+      let item = snackItem(a);
+      if (!item) {
+        item = {id:uid(), name:a, group:getSnackGroup().id, unit:"un"};
+        state.items.push(item);
+      }
+      item.checked = true;
+      if (!item.have || !purchasePlan(item).remaining) item.have = 0;
+      save();
+      break;
+    }
     case "market":
       market = a;
       render();
@@ -1305,11 +1462,42 @@ document.addEventListener("click", (e) => {
     case "item":
       itemForm(a);
       break;
+    case "importPantry":
+      modal("Importar lista e lanches", "<p>Importar os itens da lista e dos lanches. O estoque cadastrado será descontado das quantidades dos lanches.</p>", importPantry);
+      break;
+    case "bought": {
+      const item = lookup(state.items, a);
+      const input = b.closest(".buyControls").querySelector("input");
+      const amount = input.valueAsNumber;
+      if (!item?.checked) break;
+      const previous = {...item};
+      if (!recordPurchase(item, amount)) {
+        input.setCustomValidity("Informe uma quantidade maior que zero.");
+        input.reportValidity();
+        break;
+      }
+      purchaseDrafts.delete(a);
+      save();
+      const toast = document.createElement("aside");
+      toast.id = "stockUndo";
+      toast.setAttribute("role", "status");
+      toast.innerHTML = "<span>" + esc(item.name + " · +" + formatAmount(amount, item.unit)) +
+        '</span><button type="button">Desfazer</button>';
+      toast.querySelector("button").onclick = () => {
+        Object.assign(item, previous);
+        save();
+      };
+      document.body.append(toast);
+      setTimeout(() => toast.remove(), 7000);
+      break;
+    }
     case "itemCheck": {
       const it = lookup(state.items, a);
       const previous=it.have||0;
+      purchaseDrafts.delete(a);
       it.checked = !it.checked;
       if (it.checked) it.have = 0;
+      else if (!previous) it.have = null;
       save();
       if(it.checked && previous>0){
         const toast=document.createElement("aside");toast.id="stockUndo";toast.setAttribute("role","status");
@@ -1326,7 +1514,11 @@ document.addEventListener("click", (e) => {
       }
       break;
     case "resetList":
-      state.items.forEach((it) => (it.checked = false));
+      purchaseDrafts.clear();
+      for (const it of state.items.filter(x => x.checked)) {
+        it.checked = false;
+        if (!it.have) it.have = null;
+      }
       save();
       break;
     case "meal":
@@ -1350,20 +1542,20 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "prepMethod": newPrep(a); break;
+    case "registerPrep":
     case "stock": {
-      const current = state.stock[a] || 0,
-        n = deficits(state, date).find((x) => x[0] === a)?.[1] || 0;
+      const adding = b.dataset.act === "registerPrep";
+      const current = Number(state.stock[a] || 0);
+      const missing = new Map(deficits(state, date)).get(a) || 1;
       modal(
-        "Porções de " + a,
-        field(
-          "Total disponível após o preparo",
-          "total",
-          "number",
-          current + n,
-          'min="0" step="1" required',
-        ),
+        (adding ? "Registrar preparo · " : "Ajustar saldo · ") + a,
+        "<p>Porções disponíveis: " + current + "</p>" +
+          field(adding ? "Porções que preparei agora" : "Total disponível",
+            "total", "number", adding ? missing : current,
+            'min="' + (adding ? 1 : 0) + '" step="1" required'),
         (f) => {
-          state.stock[a] = Number(f.get("total"));
+          const quantity = Number(f.get("total"));
+          state.stock[a] = adding ? current + quantity : quantity;
           state.hiddenStock=(state.hiddenStock||[]).filter(p=>p!==a);
         },
       );
